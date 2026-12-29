@@ -338,6 +338,10 @@
   };
 
   let particles = [];
+  let ions = [];
+  let ionSpawnTimer = 0;
+  const MAX_IONS = 14;
+  const ION_SPAWN_INTERVAL = 0.85;
   let previewPoints = [];
   let hoverQuadIndex = -1;
   let turns = 0;
@@ -400,6 +404,7 @@
       collected = 0;
       lives = INITIAL_LIVES;
       particles = [];
+      initIons();
       resetShuttle();
       computePreview();
       updateUI();
@@ -642,6 +647,123 @@
     }
   }
 
+  function getSupplyEntrance() {
+    if (!emitter) return { x: 42, y: WORLD_H * 0.5 };
+    return {
+      x: 34,
+      y: Math.max(76, Math.min(WORLD_H - 76, emitter.y - 34))
+    };
+  }
+
+  function createIon(indexSeed = 0) {
+    const entrance = getSupplyEntrance();
+    const isPositive = Math.random() < 0.5;
+    const spreadY = (Math.random() - 0.5) * 14;
+    const vx = 78 + Math.random() * 44;
+    const vy = (Math.random() - 0.5) * 26;
+    return {
+      id: indexSeed,
+      x: entrance.x + 8,
+      y: entrance.y + spreadY,
+      vx,
+      vy,
+      radius: 5.5 + Math.random() * 2,
+      charge: isPositive ? 1 : -1,
+      type: isPositive ? "positive" : "negative",
+      active: true,
+      alpha: 0
+    };
+  }
+
+  function initIons() {
+    ions = [];
+    ionSpawnTimer = 0.2;
+    // Pre-seed a few drifting ions safely inside the loom
+    for (let i = 0; i < 4; i++) {
+      const ion = createIon(i);
+      ion.x = 70 + i * 75;
+      ion.y = Math.max(70, Math.min(WORLD_H - 70, ion.y + (Math.random() - 0.5) * 40));
+      ion.alpha = 1;
+      ions.push(ion);
+    }
+  }
+
+  function updateIons(dt) {
+    if (gameState !== GAME_STATE.PLAYING) return;
+
+    ionSpawnTimer -= dt;
+    if (ionSpawnTimer <= 0) {
+      ionSpawnTimer = ION_SPAWN_INTERVAL;
+      const activeCount = ions.filter(ion => ion.active).length;
+      if (activeCount < MAX_IONS) {
+        const reusable = ions.find(ion => !ion.active);
+        const fresh = createIon(ions.length);
+        if (reusable) Object.assign(reusable, fresh);
+        else ions.push(fresh);
+      }
+    }
+
+    for (let i = 0; i < ions.length; i++) {
+      const ion = ions[i];
+      if (!ion.active) continue;
+
+      const { ax, ay } = quadrupoleAccel(ion.x, ion.y, quads);
+      // Drifting ions respond gently according to their charge sign
+      ion.vx += ax * ion.charge * 0.22 * dt;
+      ion.vy += ay * ion.charge * 0.22 * dt;
+
+      // Keep smooth drift speed
+      const spd = Math.hypot(ion.vx, ion.vy);
+      const maxIonSpeed = 190;
+      if (spd > maxIonSpeed) {
+        ion.vx = (ion.vx / spd) * maxIonSpeed;
+        ion.vy = (ion.vy / spd) * maxIonSpeed;
+      }
+
+      ion.x += ion.vx * dt;
+      ion.y += ion.vy * dt;
+      ion.alpha = Math.min(1, ion.alpha + dt * 3);
+
+      // Deactivate cleanly when leaving the play area
+      if (ion.x < 22 || ion.x > WORLD_W - 22 || ion.y < 26 || ion.y > WORLD_H - 26) {
+        ion.active = false;
+      }
+    }
+  }
+
+  function drawIons() {
+    ctx.save();
+    for (let i = 0; i < ions.length; i++) {
+      const ion = ions[i];
+      if (!ion.active) continue;
+      const isPos = ion.charge > 0;
+      ctx.globalAlpha = ion.alpha * 0.88;
+
+      // Soft aura
+      ctx.fillStyle = isPos ? "rgba(184, 74, 57, 0.20)" : "rgba(45, 90, 123, 0.20)";
+      ctx.beginPath();
+      ctx.arc(ion.x, ion.y, ion.radius * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ion core
+      ctx.fillStyle = isPos ? "#c75542" : "#356a91";
+      ctx.strokeStyle = "#fdf9f0";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(ion.x, ion.y, ion.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Polarity glyph
+      ctx.fillStyle = "#fff8ee";
+      ctx.font = "bold 9px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(isPos ? "+" : "−", ion.x, ion.y + 0.5);
+    }
+    ctx.restore();
+  }
+
   function spawnBurst(x, y, color, count = 12) {
     for (let i = 0; i < count; i++) {
       const a = (Math.PI * 2 * i) / count + Math.random() * 0.35;
@@ -679,6 +801,8 @@
         m.x = Math.random() * WORLD_W;
       }
     });
+
+    updateIons(dt);
 
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
@@ -1336,6 +1460,7 @@
     drawBackground();
     drawWindingTube();
     drawOutputChutes();
+    drawIons();
     drawPreview();
     drawBattens();
     drawPins();
