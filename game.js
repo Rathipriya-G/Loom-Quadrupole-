@@ -17,6 +17,9 @@
   const levelSubtitleEl = document.getElementById("level-subtitle");
   const livesCountEl = document.getElementById("lives-count");
   const bobbinCountEl = document.getElementById("bobbin-count");
+  const chuteACountEl = document.getElementById("chute-a-count");
+  const chuteBCountEl = document.getElementById("chute-b-count");
+  const balanceStatusEl = document.getElementById("balance-status");
   const turnCountEl = document.getElementById("turn-count");
   const instructionsBtn = document.getElementById("instructions-btn");
   const pauseBtn = document.getElementById("pause-btn");
@@ -347,6 +350,12 @@
   const MAX_IONS = 14;
   const ION_SPAWN_INTERVAL = 0.85;
   const TUBE_INNER_RADIUS = 26;
+  const CHUTE_TARGET_MIN = 3;
+  const CHUTE_TARGET_MAX = 8;
+  const MAX_IMBALANCE = 4;
+  let chuteACount = 0;
+  let chuteBCount = 0;
+  let lastImbalanceAlert = 0;
   let tubeTrunkPoints = [];
   let tubeBranchA = [];
   let tubeBranchB = [];
@@ -411,6 +420,9 @@
       pins = lvl.pins.map(p => ({ ...p }));
       turns = 0;
       collected = 0;
+      chuteACount = 0;
+      chuteBCount = 0;
+      lastImbalanceAlert = 0;
       lives = INITIAL_LIVES;
       selectedQuadIndex = quads.length > 0 ? 0 : -1;
       particles = [];
@@ -485,6 +497,21 @@
     levelSubtitleEl.textContent = `Level ${levelIndex + 1} · ${lvl.name}`;
     livesCountEl.textContent = `${lives}`;
     bobbinCountEl.textContent = `${collected} / ${bobbins.length}`;
+    if (chuteACountEl) chuteACountEl.textContent = `${chuteACount} (${CHUTE_TARGET_MIN}-${CHUTE_TARGET_MAX})`;
+    if (chuteBCountEl) chuteBCountEl.textContent = `${chuteBCount} (${CHUTE_TARGET_MIN}-${CHUTE_TARGET_MAX})`;
+    if (balanceStatusEl) {
+      const diff = Math.abs(chuteACount - chuteBCount);
+      if (diff >= MAX_IMBALANCE) {
+        balanceStatusEl.textContent = "Imbalanced!";
+        balanceStatusEl.style.color = "#b84a39";
+      } else if (diff >= 2) {
+        balanceStatusEl.textContent = "Tilting";
+        balanceStatusEl.style.color = "#8a6220";
+      } else {
+        balanceStatusEl.textContent = "Balanced";
+        balanceStatusEl.style.color = "#4b6b4d";
+      }
+    }
     turnCountEl.textContent = `${turns}`;
     hintTextEl.textContent = lvl.hint;
     soundBtn.classList.toggle("muted", audio.muted);
@@ -925,9 +952,27 @@
           }
         }
 
-        // Cleanly exit when reaching either output chute
+        // Cleanly exit and tally when reaching either output chute
         if (ion.x >= WORLD_W - 30) {
+          const altY = goal.y > WORLD_H * 0.5 ? 120 : WORLD_H - 120;
+          const distA = Math.abs(ion.y - goal.y);
+          const distB = Math.abs(ion.y - altY);
+          if (distA <= distB) {
+            chuteACount++;
+            spawnBurst(WORLD_W - 32, goal.y, "#e6be6c", 8);
+          } else {
+            chuteBCount++;
+            spawnBurst(WORLD_W - 32, altY, "#356a91", 8);
+          }
+
+          const diff = Math.abs(chuteACount - chuteBCount);
+          if (diff >= MAX_IMBALANCE && time - lastImbalanceAlert > 2.5) {
+            lastImbalanceAlert = time;
+            audio.snag();
+            if (collected > 0) collected--;
+          }
           ion.active = false;
+          updateUI();
         }
       }
 
@@ -1363,7 +1408,7 @@
     ctx.fillStyle = "#f2e6d3";
     ctx.font = "bold 9px Georgia, serif";
     ctx.textAlign = "center";
-    ctx.fillText("OUT B", chuteX + 31, altY + 3);
+    ctx.fillText(`OUT B · ${chuteBCount}`, chuteX + 31, altY + 3);
 
     // Primary Target Chute frame feeding into the golden EYE goal
     const priGrad = ctx.createLinearGradient(goal.x, goal.y - 26, WORLD_W - 22, goal.y + 26);
@@ -1384,7 +1429,7 @@
     ctx.fillStyle = "#2b1d0c";
     ctx.font = "bold 9px Georgia, serif";
     ctx.textAlign = "right";
-    ctx.fillText("OUT A", WORLD_W - 28, goal.y + 3);
+    ctx.fillText(`OUT A · ${chuteACount}`, WORLD_W - 28, goal.y + 3);
     ctx.restore();
   }
 
