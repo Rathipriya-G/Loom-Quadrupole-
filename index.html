@@ -88,11 +88,11 @@
             <p class="overlay-kicker">Weaver's Guide</p>
             <h2 class="overlay-title" id="instructions-title">How to Play</h2>
             <ul class="instructions-list">
-              <li><strong>Rotate (45°):</strong> Left-click a brass quadrupole node to turn its saddle axes.</li>
-              <li><strong>Flip Polarity:</strong> Right-click, Shift+click, or press <kbd>F</kbd> while hovering to swap <code>+</code> and <code>−</code> poles.</li>
+              <li><strong>Select Node:</strong> Click a quadrupole, press <kbd>←</kbd>/<kbd>→</kbd>, <kbd>Tab</kbd>, or number keys <kbd>1</kbd>–<kbd>4</kbd>.</li>
+              <li><strong>Rotate (45°):</strong> Left-click a node, press <kbd>↑</kbd>/<kbd>↓</kbd> or <kbd>Q</kbd>, or click <em>Rotate</em>.</li>
+              <li><strong>Alternate Field (A/B):</strong> Right-click, Shift+click, press <kbd>F</kbd>/<kbd>E</kbd>, or click <em>Flip</em>.</li>
               <li><strong>Weave Shuttle:</strong> Click <em>Weave Shuttle</em> or press <kbd>Space</kbd> to launch toward the golden <strong>Eye</strong>.</li>
-              <li><strong>Collect &amp; Avoid:</strong> Gather golden bobbins, bounce off walnut battens, and avoid red hazard pins.</li>
-              <li><strong>Shortcuts:</strong> <kbd>P</kbd> Pause · <kbd>R</kbd> Restart · <kbd>M</kbd> Sound.</li>
+              <li><strong>Game Controls:</strong> <kbd>P</kbd>/<kbd>Esc</kbd> Pause/Resume · <kbd>R</kbd> Restart · <kbd>M</kbd> Sound · <kbd>?</kbd> Guide.</li>
             </ul>
             <div class="overlay-actions">
               <button class="btn btn-primary" id="instructions-close-btn" type="button">Got It</button>
@@ -163,6 +163,10 @@
             <span>Weave Shuttle</span>
             <kbd>Space</kbd>
           </button>
+          <button class="btn btn-secondary" id="prev-node-btn" type="button" title="Select previous quadrupole (←)">‹</button>
+          <button class="btn btn-secondary" id="rotate-node-btn" type="button" title="Rotate selected quadrupole 45° (Q)">⟳ Rotate</button>
+          <button class="btn btn-secondary" id="flip-node-btn" type="button" title="Alternate selected node field A/B (F)">⇄ Flip</button>
+          <button class="btn btn-secondary" id="next-node-btn" type="button" title="Select next quadrupole (→)">›</button>
           <button class="btn btn-secondary" id="restart-btn" type="button" title="Restart current level (R)">
             <span>Restart</span>
             <kbd>R</kbd>

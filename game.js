@@ -23,6 +23,10 @@
   const soundBtn = document.getElementById("sound-btn");
   const soundIcon = document.getElementById("sound-icon");
   const launchBtn = document.getElementById("launch-btn");
+  const prevNodeBtn = document.getElementById("prev-node-btn");
+  const rotateNodeBtn = document.getElementById("rotate-node-btn");
+  const flipNodeBtn = document.getElementById("flip-node-btn");
+  const nextNodeBtn = document.getElementById("next-node-btn");
   const restartBtn = document.getElementById("restart-btn");
   const levelsOpenBtn = document.getElementById("levels-open-btn");
   const hintTextEl = document.getElementById("hint-text");
@@ -348,6 +352,7 @@
   let tubeBranchB = [];
   let previewPoints = [];
   let hoverQuadIndex = -1;
+  let selectedQuadIndex = 0;
   let turns = 0;
   let collected = 0;
   let time = 0;
@@ -407,6 +412,7 @@
       turns = 0;
       collected = 0;
       lives = INITIAL_LIVES;
+      selectedQuadIndex = quads.length > 0 ? 0 : -1;
       particles = [];
       initIons();
       resetShuttle();
@@ -1465,8 +1471,20 @@
   function drawQuadrupoles() {
     quads.forEach((q, idx) => {
       const hovered = gameState === GAME_STATE.PLAYING && idx === hoverQuadIndex;
+      const selected = gameState === GAME_STATE.PLAYING && idx === selectedQuadIndex;
       ctx.save();
       ctx.translate(q.x, q.y);
+
+      if (selected) {
+        const pulse = 1 + Math.sin(time * 4.2) * 0.04;
+        ctx.strokeStyle = "#e6be6c";
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, (QUAD_RADIUS + 12) * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       if (hovered || q.pulse > 0) {
         ctx.strokeStyle = hovered ? "rgba(200, 150, 62, 0.72)" : `rgba(200, 150, 62, ${q.pulse * 0.6})`;
@@ -1723,6 +1741,7 @@
     const pt = getCanvasCoords(evt);
     const idx = findQuadAt(pt.x, pt.y);
     if (idx >= 0) {
+      selectedQuadIndex = idx;
       if (evt.shiftKey) flipQuad(idx);
       else rotateQuad(idx);
     }
@@ -1733,7 +1752,10 @@
     if (gameState !== GAME_STATE.PLAYING) return;
     const pt = getCanvasCoords(evt);
     const idx = findQuadAt(pt.x, pt.y);
-    if (idx >= 0) flipQuad(idx);
+    if (idx >= 0) {
+      selectedQuadIndex = idx;
+      flipQuad(idx);
+    }
   });
 
   // Button wiring
@@ -1751,7 +1773,25 @@
   pauseLevelsBtn.addEventListener("click", () => openOverlay(GAME_STATE.LEVEL_SELECT));
   pauseMenuBtn.addEventListener("click", () => transitionTo(GAME_STATE.MENU));
 
+  function selectQuadDelta(delta) {
+    if (quads.length === 0) return;
+    selectedQuadIndex = (selectedQuadIndex + delta + quads.length) % quads.length;
+    quads[selectedQuadIndex].pulse = 0.7;
+  }
+
   launchBtn.addEventListener("click", launchShuttle);
+  prevNodeBtn.addEventListener("click", () => {
+    if (gameState === GAME_STATE.PLAYING) selectQuadDelta(-1);
+  });
+  nextNodeBtn.addEventListener("click", () => {
+    if (gameState === GAME_STATE.PLAYING) selectQuadDelta(1);
+  });
+  rotateNodeBtn.addEventListener("click", () => {
+    if (gameState === GAME_STATE.PLAYING && selectedQuadIndex >= 0) rotateQuad(selectedQuadIndex);
+  });
+  flipNodeBtn.addEventListener("click", () => {
+    if (gameState === GAME_STATE.PLAYING && selectedQuadIndex >= 0) flipQuad(selectedQuadIndex);
+  });
   restartBtn.addEventListener("click", () => initLevel(levelIndex, GAME_STATE.PLAYING));
   levelsOpenBtn.addEventListener("click", () => openOverlay(GAME_STATE.LEVEL_SELECT));
 
@@ -1770,10 +1810,19 @@
   });
 
   window.addEventListener("keydown", evt => {
-    if (evt.code === "Space") {
+    const k = evt.key;
+    if (["Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(evt.code)) {
       evt.preventDefault();
+    }
+    if (evt.code === "Tab" && gameState === GAME_STATE.PLAYING) {
+      evt.preventDefault();
+      selectQuadDelta(evt.shiftKey ? -1 : 1);
+      return;
+    }
+
+    if (evt.code === "Space") {
       launchShuttle();
-    } else if (evt.key === "r" || evt.key === "R") {
+    } else if (k === "r" || k === "R") {
       if (
         gameState === GAME_STATE.PLAYING ||
         gameState === GAME_STATE.PAUSED ||
@@ -1782,19 +1831,33 @@
       ) {
         initLevel(levelIndex, GAME_STATE.PLAYING);
       }
-    } else if (evt.key === "p" || evt.key === "P" || evt.key === "Escape") {
+    } else if (k === "p" || k === "P" || k === "Escape") {
       if (gameState === GAME_STATE.INSTRUCTIONS || gameState === GAME_STATE.LEVEL_SELECT) {
         transitionTo(returnState);
       } else {
         togglePause();
       }
-    } else if (evt.key === "m" || evt.key === "M") {
+    } else if (k === "m" || k === "M") {
       audio.muted = !audio.muted;
       updateUI();
-    } else if (evt.key === "?") {
+    } else if (k === "?") {
       openOverlay(GAME_STATE.INSTRUCTIONS);
-    } else if ((evt.key === "f" || evt.key === "F") && gameState === GAME_STATE.PLAYING && hoverQuadIndex >= 0) {
-      flipQuad(hoverQuadIndex);
+    } else if (gameState === GAME_STATE.PLAYING) {
+      if (evt.code === "ArrowLeft") selectQuadDelta(-1);
+      else if (evt.code === "ArrowRight") selectQuadDelta(1);
+      else if (evt.code === "ArrowUp" || evt.code === "ArrowDown" || k === "q" || k === "Q") {
+        const target = hoverQuadIndex >= 0 ? hoverQuadIndex : selectedQuadIndex;
+        if (target >= 0) rotateQuad(target);
+      } else if (k === "f" || k === "F" || k === "e" || k === "E") {
+        const target = hoverQuadIndex >= 0 ? hoverQuadIndex : selectedQuadIndex;
+        if (target >= 0) flipQuad(target);
+      } else if (k >= "1" && k <= "9") {
+        const idx = parseInt(k, 10) - 1;
+        if (idx >= 0 && idx < quads.length) {
+          selectedQuadIndex = idx;
+          quads[idx].pulse = 0.8;
+        }
+      }
     }
   });
 
