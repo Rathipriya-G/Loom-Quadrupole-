@@ -17,9 +17,12 @@
   const levelSubtitleEl = document.getElementById("level-subtitle");
   const livesCountEl = document.getElementById("lives-count");
   const bobbinCountEl = document.getElementById("bobbin-count");
+  const suppliedCountEl = document.getElementById("supplied-count");
   const chuteACountEl = document.getElementById("chute-a-count");
   const chuteBCountEl = document.getElementById("chute-b-count");
   const balanceStatusEl = document.getElementById("balance-status");
+  const collisionCountEl = document.getElementById("collision-count");
+  const objectiveProgressEl = document.getElementById("objective-progress");
   const turnCountEl = document.getElementById("turn-count");
   const instructionsBtn = document.getElementById("instructions-btn");
   const pauseBtn = document.getElementById("pause-btn");
@@ -355,7 +358,11 @@
   const MAX_IMBALANCE = 4;
   let chuteACount = 0;
   let chuteBCount = 0;
+  let ionsSupplied = 0;
+  let collisionCount = 0;
   let lastImbalanceAlert = 0;
+  let routingFeedback = "";
+  let routingFeedbackTimer = 0;
   let tubeTrunkPoints = [];
   let tubeBranchA = [];
   let tubeBranchB = [];
@@ -422,7 +429,11 @@
       collected = 0;
       chuteACount = 0;
       chuteBCount = 0;
+      ionsSupplied = 0;
+      collisionCount = 0;
       lastImbalanceAlert = 0;
+      routingFeedback = "";
+      routingFeedbackTimer = 0;
       lives = INITIAL_LIVES;
       selectedQuadIndex = quads.length > 0 ? 0 : -1;
       particles = [];
@@ -497,8 +508,15 @@
     levelSubtitleEl.textContent = `Level ${levelIndex + 1} · ${lvl.name}`;
     livesCountEl.textContent = `${lives}`;
     bobbinCountEl.textContent = `${collected} / ${bobbins.length}`;
+    if (suppliedCountEl) suppliedCountEl.textContent = `${ionsSupplied}`;
     if (chuteACountEl) chuteACountEl.textContent = `${chuteACount} (${CHUTE_TARGET_MIN}-${CHUTE_TARGET_MAX})`;
     if (chuteBCountEl) chuteBCountEl.textContent = `${chuteBCount} (${CHUTE_TARGET_MIN}-${CHUTE_TARGET_MAX})`;
+    if (collisionCountEl) collisionCountEl.textContent = `${collisionCount}`;
+    if (objectiveProgressEl) {
+      const routed = Math.min(CHUTE_TARGET_MIN * 2, chuteACount + chuteBCount);
+      const pct = Math.min(100, Math.round(((routed / (CHUTE_TARGET_MIN * 2)) * 0.6 + (collected / Math.max(1, bobbins.length)) * 0.4) * 100));
+      objectiveProgressEl.textContent = `${pct}%`;
+    }
     if (balanceStatusEl) {
       const diff = Math.abs(chuteACount - chuteBCount);
       if (diff >= MAX_IMBALANCE) {
@@ -513,7 +531,7 @@
       }
     }
     turnCountEl.textContent = `${turns}`;
-    hintTextEl.textContent = lvl.hint;
+    hintTextEl.textContent = routingFeedbackTimer > 0 && routingFeedback ? routingFeedback : lvl.hint;
     soundBtn.classList.toggle("muted", audio.muted);
     soundIcon.textContent = audio.muted ? "♪" : "♫";
   }
@@ -841,6 +859,8 @@
         const fresh = createIon(ions.length);
         if (reusable) Object.assign(reusable, fresh);
         else ions.push(fresh);
+        ionsSupplied++;
+        updateUI();
       }
     }
 
@@ -902,6 +922,7 @@
           const dy = ion.y - cy;
           const dist = Math.hypot(dx, dy);
           if (dist < ion.radius) {
+            collisionCount++;
             const nx = dist > 0.0001 ? dx / dist : 0;
             const ny = dist > 0.0001 ? dy / dist : -1;
             const overlap = ion.radius - dist;
@@ -920,9 +941,11 @@
         for (let p = 0; p < pins.length; p++) {
           const pin = pins[p];
           if (Math.hypot(ion.x - pin.x, ion.y - pin.y) < PIN_RADIUS + ion.radius) {
+            collisionCount++;
             spawnBurst(ion.x, ion.y, "#b84a39", 6);
             ion.active = false;
             snagged = true;
+            updateUI();
             break;
           }
         }
@@ -1071,6 +1094,11 @@
         m.x = Math.random() * WORLD_W;
       }
     });
+
+    if (routingFeedbackTimer > 0) {
+      routingFeedbackTimer = Math.max(0, routingFeedbackTimer - dt);
+      if (routingFeedbackTimer === 0) updateUI();
+    }
 
     updateIons(dt);
 
@@ -1812,25 +1840,52 @@
     return -1;
   }
 
+  function previewGoalDist() {
+    if (!previewPoints.length || !goal) return Infinity;
+    let minD = Infinity;
+    for (let i = 0; i < previewPoints.length; i++) {
+      const d = Math.hypot(previewPoints[i].x - goal.x, previewPoints[i].y - goal.y);
+      if (d < minD) minD = d;
+    }
+    return minD;
+  }
+
+  function showRoutingDeltaFeedback(beforeDist, afterDist) {
+    if (!Number.isFinite(beforeDist) || !Number.isFinite(afterDist)) return;
+    const delta = beforeDist - afterDist;
+    if (delta > 6) {
+      routingFeedback = "↑ Routing improved — shuttle aims closer to the Eye";
+    } else if (delta < -6) {
+      routingFeedback = "↓ Routing shifted away — try rotating or flipping back";
+    } else {
+      routingFeedback = "Field adjusted — preview updated";
+    }
+    routingFeedbackTimer = 2.6;
+  }
+
   function rotateQuad(idx) {
     const q = quads[idx];
     if (!q) return;
+    const before = previewGoalDist();
     q.angle += Math.PI / 4;
     q.pulse = 1;
     turns++;
     audio.clickRotate();
     computePreview();
+    showRoutingDeltaFeedback(before, previewGoalDist());
     updateUI();
   }
 
   function flipQuad(idx) {
     const q = quads[idx];
     if (!q) return;
+    const before = previewGoalDist();
     q.polarity *= -1;
     q.pulse = 1;
     turns++;
     audio.clickFlip();
     computePreview();
+    showRoutingDeltaFeedback(before, previewGoalDist());
     updateUI();
   }
 
