@@ -552,13 +552,31 @@
 
       const k = q.polarity * q.strength * 2.6;
       const falloff = 1 / (1 + d2 / (115 * 115));
-      const lax = -k * lx * falloff;
-      const lay = k * ly * falloff;
+      let lax = -k * lx * falloff;
+      let lay = k * ly * falloff;
+
+      // Bound per-node acceleration to prevent uncontrolled spikes
+      const maxNodeAccel = 260;
+      const nodeMag = Math.hypot(lax, lay);
+      if (nodeMag > maxNodeAccel) {
+        const clamp = maxNodeAccel / nodeMag;
+        lax *= clamp;
+        lay *= clamp;
+      }
 
       const c2 = Math.cos(q.angle);
       const s2 = Math.sin(q.angle);
       ax += lax * c2 - lay * s2;
       ay += lax * s2 + lay * c2;
+    }
+
+    // Bound total combined acceleration from all quadrupole nodes
+    const maxTotalAccel = 360;
+    const totalMag = Math.hypot(ax, ay);
+    if (totalMag > maxTotalAccel) {
+      const clamp = maxTotalAccel / totalMag;
+      ax *= clamp;
+      ay *= clamp;
     }
     return { ax, ay };
   }
@@ -1510,13 +1528,20 @@
         ctx.fillText(isPos ? "+" : "−", p.x, p.y + 0.5);
       });
 
-      ctx.fillStyle = "#c8963e";
+      // Center brass rivet showing active alternating configuration (A / B)
+      ctx.fillStyle = q.polarity > 0 ? "#c8963e" : "#2d5a7b";
       ctx.strokeStyle = "#5c4334";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      ctx.fillStyle = "#fff8ee";
+      ctx.font = "bold 9px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(q.polarity > 0 ? "A" : "B", 0, 0.5);
 
       ctx.restore();
     });
