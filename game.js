@@ -342,6 +342,10 @@
   let ionSpawnTimer = 0;
   const MAX_IONS = 14;
   const ION_SPAWN_INTERVAL = 0.85;
+  const TUBE_INNER_RADIUS = 26;
+  let tubeTrunkPoints = [];
+  let tubeBranchA = [];
+  let tubeBranchB = [];
   let previewPoints = [];
   let hoverQuadIndex = -1;
   let turns = 0;
@@ -675,21 +679,106 @@
     };
   }
 
+  function sampleCubic(p0, p1, p2, p3, steps) {
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const mt = 1 - t;
+      pts.push({
+        x: mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x,
+        y: mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y
+      });
+    }
+    return pts;
+  }
+
+  function buildTubeRoute() {
+    if (!emitter || !goal) return;
+    const ent = getSupplyEntrance();
+    const junctionX = WORLD_W * 0.68;
+    const junctionY = WORLD_H * 0.5;
+    const altY = goal.y > WORLD_H * 0.5 ? 120 : WORLD_H - 120;
+
+    // Connected winding trunk from supply entrance to the Y-junction
+    tubeTrunkPoints = [
+      ...sampleCubic(
+        { x: ent.x, y: ent.y },
+        { x: ent.x + 120, y: ent.y - 36 },
+        { x: WORLD_W * 0.28, y: WORLD_H * 0.64 },
+        { x: WORLD_W * 0.42, y: WORLD_H * 0.44 },
+        18
+      ),
+      ...sampleCubic(
+        { x: WORLD_W * 0.42, y: WORLD_H * 0.44 },
+        { x: WORLD_W * 0.52, y: WORLD_H * 0.30 },
+        { x: WORLD_W * 0.58, y: WORLD_H * 0.56 },
+        { x: junctionX, y: junctionY },
+        16
+      ).slice(1)
+    ];
+
+    // Upper/Primary branch into OUT A (goal)
+    tubeBranchA = sampleCubic(
+      { x: junctionX, y: junctionY },
+      { x: junctionX + 75, y: junctionY },
+      { x: goal.x - 85, y: goal.y },
+      { x: WORLD_W - 24, y: goal.y },
+      18
+    );
+
+    // Secondary branch into OUT B
+    tubeBranchB = sampleCubic(
+      { x: junctionX, y: junctionY },
+      { x: junctionX + 75, y: junctionY },
+      { x: WORLD_W - 150, y: altY },
+      { x: WORLD_W - 24, y: altY },
+      18
+    );
+  }
+
+  function nearestOnPolyline(pts, x, y) {
+    let bestD2 = Infinity;
+    let best = { x: pts[0].x, y: pts[0].y, tx: 1, ty: 0, dist: 0 };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const abx = b.x - a.x;
+      const aby = b.y - a.y;
+      const abLen2 = abx * abx + aby * aby || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (y - a.y) * aby) / abLen2));
+      const cx = a.x + abx * t;
+      const cy = a.y + aby * t;
+      const dx = x - cx;
+      const dy = y - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        const len = Math.sqrt(abLen2);
+        best = { x: cx, y: cy, tx: abx / len, ty: aby / len, dist: Math.sqrt(d2) };
+      }
+    }
+    return best;
+  }
+
   function initIons() {
+    buildTubeRoute();
     ions = [];
     ionSpawnTimer = 0.2;
-    // Pre-seed a few drifting ions safely inside the loom
+    // Pre-seed a few drifting ions safely inside the winding tube
     for (let i = 0; i < 4; i++) {
       const ion = createIon(i);
-      ion.x = 70 + i * 75;
-      ion.y = Math.max(70, Math.min(WORLD_H - 70, ion.y + (Math.random() - 0.5) * 40));
+      const pt = tubeTrunkPoints[Math.min(tubeTrunkPoints.length - 1, 2 + i * 7)];
+      if (pt) {
+        ion.x = pt.x;
+        ion.y = pt.y + (Math.random() - 0.5) * 14;
+      }
       ion.alpha = 1;
       ions.push(ion);
     }
   }
 
   function updateIons(dt) {
-    if (gameState !== GAME_STATE.PLAYING) return;
+    if (gameState !== GAME_STATE.PLAYING || tubeTrunkPoints.length < 2) return;
 
     ionSpawnTimer -= dt;
     if (ionSpawnTimer <= 0) {
@@ -703,18 +792,37 @@
       }
     }
 
+    const junctionX = WORLD_W * 0.68;
+
     for (let i = 0; i < ions.length; i++) {
       const ion = ions[i];
       if (!ion.active) continue;
 
-      const { ax, ay } = quadrupoleAccel(ion.x, ion.y, quads);
-      // Drifting ions respond gently according to their charge sign
-      ion.vx += ax * ion.charge * 0.22 * dt;
-      ion.vy += ay * ion.charge * 0.22 * dt;
+      // Pick the active tube section (trunk vs branches past junction)
+      let nearest;
+      if (ion.x < junctionX - 6) {
+        nearest = nearestOnPolyline(tubeTrunkPoints, ion.x, ion.y);
+      } else {
+        const nA = nearestOnPolyline(tubeBranchA, ion.x, ion.y);
+        const nB = nearestOnPolyline(tubeBranchB, ion.x, ion.y);
+        nearest = nA.dist <= nB.dist ? nA : nB;
+      }
 
-      // Keep smooth drift speed
+      // Gentle forward flow guiding ions along the winding route
+      ion.vx += nearest.tx * 75 * dt;
+      ion.vy += nearest.ty * 75 * dt;
+
+      // Allow quadrupole controls to adjust ion drift by charge sign
+      const { ax, ay } = quadrupoleAccel(ion.x, ion.y, quads);
+      ion.vx += ax * ion.charge * 0.32 * dt;
+      ion.vy += ay * ion.charge * 0.32 * dt;
+
+      // Mild drag for smooth drift
+      ion.vx *= 0.992;
+      ion.vy *= 0.992;
+
       const spd = Math.hypot(ion.vx, ion.vy);
-      const maxIonSpeed = 190;
+      const maxIonSpeed = 165;
       if (spd > maxIonSpeed) {
         ion.vx = (ion.vx / spd) * maxIonSpeed;
         ion.vy = (ion.vy / spd) * maxIonSpeed;
@@ -724,8 +832,32 @@
       ion.y += ion.vy * dt;
       ion.alpha = Math.min(1, ion.alpha + dt * 3);
 
-      // Deactivate cleanly when leaving the play area
-      if (ion.x < 22 || ion.x > WORLD_W - 22 || ion.y < 26 || ion.y > WORLD_H - 26) {
+      // Re-sample closest point and keep ions strictly inside the tube walls
+      if (ion.x < junctionX - 6) {
+        nearest = nearestOnPolyline(tubeTrunkPoints, ion.x, ion.y);
+      } else {
+        const nA = nearestOnPolyline(tubeBranchA, ion.x, ion.y);
+        const nB = nearestOnPolyline(tubeBranchB, ion.x, ion.y);
+        nearest = nA.dist <= nB.dist ? nA : nB;
+      }
+
+      const maxR = Math.max(4, TUBE_INNER_RADIUS - ion.radius);
+      if (nearest.dist > maxR) {
+        const dx = ion.x - nearest.x;
+        const dy = ion.y - nearest.y;
+        const nx = dx / nearest.dist;
+        const ny = dy / nearest.dist;
+        ion.x = nearest.x + nx * maxR;
+        ion.y = nearest.y + ny * maxR;
+        const dot = ion.vx * nx + ion.vy * ny;
+        if (dot > 0) {
+          ion.vx -= 1.55 * dot * nx;
+          ion.vy -= 1.55 * dot * ny;
+        }
+      }
+
+      // Cleanly exit when reaching either output chute
+      if (ion.x >= WORLD_W - 30) {
         ion.active = false;
       }
     }
@@ -1040,50 +1172,81 @@
     ctx.restore();
   }
 
+  function tracePolyline(pts) {
+    if (!pts || pts.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+  }
+
   function drawWindingTube() {
-    if (!emitter) return;
+    if (tubeTrunkPoints.length < 2) return;
+    const allPaths = [tubeTrunkPoints, tubeBranchA, tubeBranchB];
+
     ctx.save();
-    const startX = 24;
-    const endX = emitter.x;
-    const startY = Math.max(76, Math.min(WORLD_H - 76, emitter.y - 34));
-    const endY = emitter.y;
-
-    // Outer brass tube shadow
     ctx.lineCap = "round";
-    ctx.lineWidth = 28;
-    ctx.strokeStyle = "rgba(43, 33, 26, 0.18)";
-    ctx.beginPath();
-    ctx.moveTo(startX, startY + 4);
-    ctx.bezierCurveTo(startX + 26, startY + 4, endX - 38, endY + 4, endX, endY + 4);
-    ctx.stroke();
+    ctx.lineJoin = "round";
 
-    // Brass tube casing
-    const tubeGrad = ctx.createLinearGradient(startX, startY - 14, startX, endY + 14);
-    tubeGrad.addColorStop(0, "#e6be6c");
-    tubeGrad.addColorStop(0.5, "#b38030");
-    tubeGrad.addColorStop(1, "#6e4b14");
-    ctx.lineWidth = 24;
-    ctx.strokeStyle = tubeGrad;
-    ctx.beginPath();
-    ctx.moveTo(startX, startY);
-    ctx.bezierCurveTo(startX + 26, startY, endX - 38, endY, endX, endY);
-    ctx.stroke();
+    // Soft drop shadow beneath the entire winding tube
+    ctx.lineWidth = TUBE_INNER_RADIUS * 2 + 18;
+    ctx.strokeStyle = "rgba(43, 33, 26, 0.14)";
+    allPaths.forEach(pts => {
+      ctx.save();
+      ctx.translate(0, 4);
+      tracePolyline(pts);
+      ctx.stroke();
+      ctx.restore();
+    });
 
-    // Glass inner bore highlight
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = "rgba(253, 249, 240, 0.6)";
-    ctx.beginPath();
-    ctx.moveTo(startX, startY - 2);
-    ctx.bezierCurveTo(startX + 26, startY - 2, endX - 38, endY - 2, endX, endY - 2);
-    ctx.stroke();
+    // Outer walnut-and-brass tube casing
+    ctx.lineWidth = TUBE_INNER_RADIUS * 2 + 12;
+    ctx.strokeStyle = "#8a6220";
+    allPaths.forEach(pts => {
+      tracePolyline(pts);
+      ctx.stroke();
+    });
 
-    // Brass winding collar rings along the tube
+    // Inner glass/linen bore (no gaps!)
+    ctx.lineWidth = TUBE_INNER_RADIUS * 2;
+    ctx.strokeStyle = "rgba(253, 249, 240, 0.68)";
+    allPaths.forEach(pts => {
+      tracePolyline(pts);
+      ctx.stroke();
+    });
+
+    // Subtle centerline stitch
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 8]);
+    ctx.strokeStyle = "rgba(138, 98, 32, 0.35)";
+    allPaths.forEach(pts => {
+      tracePolyline(pts);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    // Supply entrance brass collar
+    const ent = getSupplyEntrance();
     ctx.fillStyle = "#5c4334";
     ctx.strokeStyle = "#e6be6c";
-    ctx.lineWidth = 1.5;
-    roundRect(ctx, startX - 2, startY - 16, 12, 32, 4);
+    ctx.lineWidth = 2;
+    roundRect(ctx, ent.x - 10, ent.y - TUBE_INNER_RADIUS - 6, 14, (TUBE_INNER_RADIUS + 6) * 2, 5);
     ctx.fill();
     ctx.stroke();
+
+    // Y-junction brass splitter ring
+    const jPt = tubeTrunkPoints[tubeTrunkPoints.length - 1];
+    if (jPt) {
+      ctx.fillStyle = "rgba(230, 190, 108, 0.32)";
+      ctx.strokeStyle = "#8a6220";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(jPt.x, jPt.y, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
     ctx.restore();
   }
 
