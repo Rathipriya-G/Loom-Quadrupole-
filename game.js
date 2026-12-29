@@ -699,7 +699,8 @@
       charge: isPositive ? 1 : -1,
       type: isPositive ? "positive" : "negative",
       active: true,
-      alpha: 0
+      alpha: 0,
+      age: 0
     };
   }
 
@@ -817,72 +818,140 @@
     }
 
     const junctionX = WORLD_W * 0.68;
+    const ION_SUBSTEPS = 2;
+    const subDt = dt / ION_SUBSTEPS;
 
-    for (let i = 0; i < ions.length; i++) {
-      const ion = ions[i];
-      if (!ion.active) continue;
+    for (let step = 0; step < ION_SUBSTEPS; step++) {
+      for (let i = 0; i < ions.length; i++) {
+        const ion = ions[i];
+        if (!ion.active) continue;
 
-      // Pick the active tube section (trunk vs branches past junction)
-      let nearest;
-      if (ion.x < junctionX - 6) {
-        nearest = nearestOnPolyline(tubeTrunkPoints, ion.x, ion.y);
-      } else {
-        const nA = nearestOnPolyline(tubeBranchA, ion.x, ion.y);
-        const nB = nearestOnPolyline(tubeBranchB, ion.x, ion.y);
-        nearest = nA.dist <= nB.dist ? nA : nB;
-      }
+        ion.age += subDt;
+        if (ion.age > 16) {
+          ion.active = false;
+          continue;
+        }
 
-      // Gentle forward flow guiding ions along the winding route
-      ion.vx += nearest.tx * 75 * dt;
-      ion.vy += nearest.ty * 75 * dt;
+        // Pick active tube section (trunk vs branches past junction)
+        let nearest;
+        if (ion.x < junctionX - 6) {
+          nearest = nearestOnPolyline(tubeTrunkPoints, ion.x, ion.y);
+        } else {
+          const nA = nearestOnPolyline(tubeBranchA, ion.x, ion.y);
+          const nB = nearestOnPolyline(tubeBranchB, ion.x, ion.y);
+          nearest = nA.dist <= nB.dist ? nA : nB;
+        }
 
-      // Allow quadrupole controls to adjust ion drift by charge sign
-      const { ax, ay } = quadrupoleAccel(ion.x, ion.y, quads);
-      ion.vx += ax * ion.charge * 0.32 * dt;
-      ion.vy += ay * ion.charge * 0.32 * dt;
+        // Gentle forward flow guiding ions along the winding route
+        ion.vx += nearest.tx * 75 * subDt;
+        ion.vy += nearest.ty * 75 * subDt;
 
-      // Mild drag for smooth drift
-      ion.vx *= 0.992;
-      ion.vy *= 0.992;
+        // Quadrupole zone influence (bounded, opposite by charge)
+        const { ax, ay } = quadrupoleAccel(ion.x, ion.y, quads);
+        ion.vx += ax * ion.charge * 0.32 * subDt;
+        ion.vy += ay * ion.charge * 0.32 * subDt;
 
-      const spd = Math.hypot(ion.vx, ion.vy);
-      const maxIonSpeed = 165;
-      if (spd > maxIonSpeed) {
-        ion.vx = (ion.vx / spd) * maxIonSpeed;
-        ion.vy = (ion.vy / spd) * maxIonSpeed;
-      }
+        // Mild drag for smooth drift
+        ion.vx *= 0.996;
+        ion.vy *= 0.996;
 
-      ion.x += ion.vx * dt;
-      ion.y += ion.vy * dt;
-      ion.alpha = Math.min(1, ion.alpha + dt * 3);
+        const spd = Math.hypot(ion.vx, ion.vy);
+        const maxIonSpeed = 165;
+        if (spd > maxIonSpeed) {
+          ion.vx = (ion.vx / spd) * maxIonSpeed;
+          ion.vy = (ion.vy / spd) * maxIonSpeed;
+        }
 
-      // Re-sample closest point and keep ions strictly inside the tube walls
-      if (ion.x < junctionX - 6) {
-        nearest = nearestOnPolyline(tubeTrunkPoints, ion.x, ion.y);
-      } else {
-        const nA = nearestOnPolyline(tubeBranchA, ion.x, ion.y);
-        const nB = nearestOnPolyline(tubeBranchB, ion.x, ion.y);
-        nearest = nA.dist <= nB.dist ? nA : nB;
-      }
+        ion.x += ion.vx * subDt;
+        ion.y += ion.vy * subDt;
+        ion.alpha = Math.min(1, ion.alpha + subDt * 3);
 
-      const maxR = Math.max(4, TUBE_INNER_RADIUS - ion.radius);
-      if (nearest.dist > maxR) {
-        const dx = ion.x - nearest.x;
-        const dy = ion.y - nearest.y;
-        const nx = dx / nearest.dist;
-        const ny = dy / nearest.dist;
-        ion.x = nearest.x + nx * maxR;
-        ion.y = nearest.y + ny * maxR;
-        const dot = ion.vx * nx + ion.vy * ny;
-        if (dot > 0) {
-          ion.vx -= 1.55 * dot * nx;
-          ion.vy -= 1.55 * dot * ny;
+        // Collision: solid wooden battens (circle vs AABB)
+        for (let b = 0; b < battens.length; b++) {
+          const r = battens[b];
+          const cx = Math.max(r.x, Math.min(ion.x, r.x + r.w));
+          const cy = Math.max(r.y, Math.min(ion.y, r.y + r.h));
+          const dx = ion.x - cx;
+          const dy = ion.y - cy;
+          const dist = Math.hypot(dx, dy);
+          if (dist < ion.radius) {
+            const nx = dist > 0.0001 ? dx / dist : 0;
+            const ny = dist > 0.0001 ? dy / dist : -1;
+            const overlap = ion.radius - dist;
+            ion.x += nx * overlap;
+            ion.y += ny * overlap;
+            const dot = ion.vx * nx + ion.vy * ny;
+            if (dot < 0) {
+              ion.vx -= 1.6 * dot * nx;
+              ion.vy -= 1.6 * dot * ny;
+            }
+          }
+        }
+
+        // Collision: tangled warp threads / hazard pins
+        let snagged = false;
+        for (let p = 0; p < pins.length; p++) {
+          const pin = pins[p];
+          if (Math.hypot(ion.x - pin.x, ion.y - pin.y) < PIN_RADIUS + ion.radius) {
+            spawnBurst(ion.x, ion.y, "#b84a39", 6);
+            ion.active = false;
+            snagged = true;
+            break;
+          }
+        }
+        if (snagged) continue;
+
+        // Collision: winding tube boundary walls (hard containment)
+        if (ion.x < junctionX - 6) {
+          nearest = nearestOnPolyline(tubeTrunkPoints, ion.x, ion.y);
+        } else {
+          const nA = nearestOnPolyline(tubeBranchA, ion.x, ion.y);
+          const nB = nearestOnPolyline(tubeBranchB, ion.x, ion.y);
+          nearest = nA.dist <= nB.dist ? nA : nB;
+        }
+
+        const maxR = Math.max(4, TUBE_INNER_RADIUS - ion.radius);
+        if (nearest.dist > maxR) {
+          const dx = ion.x - nearest.x;
+          const dy = ion.y - nearest.y;
+          const nx = dx / nearest.dist;
+          const ny = dy / nearest.dist;
+          ion.x = nearest.x + nx * maxR;
+          ion.y = nearest.y + ny * maxR;
+          const dot = ion.vx * nx + ion.vy * ny;
+          if (dot > 0) {
+            ion.vx -= 1.55 * dot * nx;
+            ion.vy -= 1.55 * dot * ny;
+          }
+        }
+
+        // Cleanly exit when reaching either output chute
+        if (ion.x >= WORLD_W - 30) {
+          ion.active = false;
         }
       }
 
-      // Cleanly exit when reaching either output chute
-      if (ion.x >= WORLD_W - 30) {
-        ion.active = false;
+      // Soft ion-vs-ion separation so particles never stack or lock together
+      for (let i = 0; i < ions.length; i++) {
+        const a = ions[i];
+        if (!a.active) continue;
+        for (let j = i + 1; j < ions.length; j++) {
+          const b = ions[j];
+          if (!b.active) continue;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy);
+          const minDist = a.radius + b.radius + 1;
+          if (dist > 0.0001 && dist < minDist) {
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const push = (minDist - dist) * 0.5;
+            a.x -= nx * push;
+            a.y -= ny * push;
+            b.x += nx * push;
+            b.y += ny * push;
+          }
+        }
       }
     }
   }
