@@ -15,6 +15,7 @@
   const ctx = canvas.getContext("2d");
 
   const levelSubtitleEl = document.getElementById("level-subtitle");
+  const livesCountEl = document.getElementById("lives-count");
   const bobbinCountEl = document.getElementById("bobbin-count");
   const turnCountEl = document.getElementById("turn-count");
   const instructionsBtn = document.getElementById("instructions-btn");
@@ -52,6 +53,17 @@
   const winMetaEl = document.getElementById("win-meta");
   const replayBtn = document.getElementById("replay-btn");
   const nextBtn = document.getElementById("next-btn");
+
+  const victoryOverlay = document.getElementById("victory-overlay");
+  const victoryBobbinsEl = document.getElementById("victory-bobbins");
+  const victoryMetaEl = document.getElementById("victory-meta");
+  const victoryLevelsBtn = document.getElementById("victory-levels-btn");
+  const victoryMenuBtn = document.getElementById("victory-menu-btn");
+
+  const gameoverOverlay = document.getElementById("gameover-overlay");
+  const gameoverMetaEl = document.getElementById("gameover-meta");
+  const gameoverMenuBtn = document.getElementById("gameover-menu-btn");
+  const gameoverRetryBtn = document.getElementById("gameover-retry-btn");
 
   // Canvas responsive scaling state (maintains consistent WORLD_W x WORLD_H coords)
   let viewScale = 1;
@@ -283,12 +295,30 @@
     }
   ];
 
+  // Centralized game states
+  const GAME_STATE = Object.freeze({
+    MENU: "menu",
+    INSTRUCTIONS: "instructions",
+    LEVEL_SELECT: "level_select",
+    PLAYING: "playing",
+    PAUSED: "paused",
+    LEVEL_COMPLETE: "level_complete",
+    VICTORY: "victory",
+    GAME_OVER: "game_over"
+  });
+
+  const INITIAL_LIVES = 3;
+
   // Game & UI state
-  let screen = "start"; // "start" | "playing" | "paused" | "levels" | "instructions" | "won"
-  let returnScreen = "start";
+  let gameState = GAME_STATE.MENU;
+  let returnState = GAME_STATE.MENU;
   let levelIndex = 0;
   let solvedLevels = new Set();
   let bestBobbins = new Map();
+  let lives = INITIAL_LIVES;
+  let isTransitioning = false;
+  let rafId = null;
+  let loopRunning = false;
 
   let quads = [];
   let bobbins = [];
@@ -323,35 +353,65 @@
     phase: i * 1.1
   }));
 
+  function transitionTo(nextState) {
+    if (!Object.values(GAME_STATE).includes(nextState)) return;
+    gameState = nextState;
+
+    startOverlay.classList.toggle("hidden", nextState !== GAME_STATE.MENU);
+    levelOverlay.classList.toggle("hidden", nextState !== GAME_STATE.LEVEL_SELECT);
+    instructionsOverlay.classList.toggle("hidden", nextState !== GAME_STATE.INSTRUCTIONS);
+    pauseOverlay.classList.toggle("hidden", nextState !== GAME_STATE.PAUSED);
+    winOverlay.classList.toggle("hidden", nextState !== GAME_STATE.LEVEL_COMPLETE);
+    victoryOverlay.classList.toggle("hidden", nextState !== GAME_STATE.VICTORY);
+    gameoverOverlay.classList.toggle("hidden", nextState !== GAME_STATE.GAME_OVER);
+
+    const isPaused = nextState === GAME_STATE.PAUSED;
+    pauseBtn.classList.toggle("active-state", isPaused);
+    pauseBtn.textContent = isPaused ? "▶" : "❚❚";
+
+    if (nextState !== GAME_STATE.PLAYING) {
+      hoverQuadIndex = -1;
+      canvas.style.cursor = "default";
+    }
+    if (nextState === GAME_STATE.LEVEL_SELECT) {
+      renderLevelGrid();
+    }
+  }
+
+  // Backward-compatible alias for overlay helpers
   function setScreen(next) {
-    screen = next;
-    startOverlay.classList.toggle("hidden", next !== "start");
-    levelOverlay.classList.toggle("hidden", next !== "levels");
-    instructionsOverlay.classList.toggle("hidden", next !== "instructions");
-    pauseOverlay.classList.toggle("hidden", next !== "paused");
-    winOverlay.classList.toggle("hidden", next !== "won");
-    pauseBtn.classList.toggle("active-state", next === "paused");
-    pauseBtn.textContent = next === "paused" ? "▶" : "❚❚";
-    if (next === "levels") renderLevelGrid();
+    transitionTo(next);
+  }
+
+  function initLevel(idx, targetState = GAME_STATE.PLAYING) {
+    if (isTransitioning || LEVELS.length === 0) return;
+    isTransitioning = true;
+    try {
+      const safeIndex = Math.max(0, Math.min(LEVELS.length - 1, Number.isFinite(idx) ? Math.floor(idx) : 0));
+      levelIndex = safeIndex;
+      const lvl = LEVELS[levelIndex];
+      emitter = { ...lvl.emitter };
+      goal = { ...lvl.goal };
+      quads = lvl.quads.map(q => ({ ...q, visualAngle: q.angle, pulse: 0 }));
+      bobbins = lvl.bobbins.map(b => ({ ...b, taken: false, bob: Math.random() * Math.PI * 2 }));
+      battens = lvl.battens.map(r => ({ ...r }));
+      pins = lvl.pins.map(p => ({ ...p }));
+      turns = 0;
+      collected = 0;
+      lives = INITIAL_LIVES;
+      particles = [];
+      resetShuttle();
+      computePreview();
+      updateUI();
+      renderLevelButtons();
+      transitionTo(targetState);
+    } finally {
+      isTransitioning = false;
+    }
   }
 
   function loadLevel(idx, showPlaying = true) {
-    levelIndex = (idx + LEVELS.length) % LEVELS.length;
-    const lvl = LEVELS[levelIndex];
-    emitter = { ...lvl.emitter };
-    goal = { ...lvl.goal };
-    quads = lvl.quads.map(q => ({ ...q, visualAngle: q.angle, pulse: 0 }));
-    bobbins = lvl.bobbins.map(b => ({ ...b, taken: false, bob: Math.random() * Math.PI * 2 }));
-    battens = lvl.battens.map(r => ({ ...r }));
-    pins = lvl.pins.map(p => ({ ...p }));
-    turns = 0;
-    collected = 0;
-    particles = [];
-    resetShuttle();
-    computePreview();
-    updateUI();
-    renderLevelButtons();
-    if (showPlaying) setScreen("playing");
+    initLevel(idx, showPlaying ? GAME_STATE.PLAYING : GAME_STATE.MENU);
   }
 
   function resetShuttle() {
@@ -370,15 +430,20 @@
   }
 
   function launchShuttle() {
-    if (screen === "start") {
-      setScreen("playing");
+    if (gameState === GAME_STATE.MENU) {
+      transitionTo(GAME_STATE.PLAYING);
       return;
     }
-    if (screen === "won") {
-      loadLevel(levelIndex + 1, true);
+    if (gameState === GAME_STATE.LEVEL_COMPLETE) {
+      if (levelIndex < LEVELS.length - 1) initLevel(levelIndex + 1, GAME_STATE.PLAYING);
+      else showVictoryOverlay();
       return;
     }
-    if (screen !== "playing") return;
+    if (gameState === GAME_STATE.GAME_OVER) {
+      initLevel(levelIndex, GAME_STATE.PLAYING);
+      return;
+    }
+    if (gameState !== GAME_STATE.PLAYING) return;
     resetShuttle();
     shuttle.active = true;
     audio.launch();
@@ -386,23 +451,24 @@
   }
 
   function togglePause() {
-    if (screen === "playing") {
-      setScreen("paused");
-    } else if (screen === "paused") {
-      setScreen("playing");
+    if (gameState === GAME_STATE.PLAYING) {
+      transitionTo(GAME_STATE.PAUSED);
+    } else if (gameState === GAME_STATE.PAUSED) {
+      transitionTo(GAME_STATE.PLAYING);
     }
   }
 
   function openOverlay(target) {
-    if (screen !== "levels" && screen !== "instructions") {
-      returnScreen = screen;
+    if (gameState !== GAME_STATE.LEVEL_SELECT && gameState !== GAME_STATE.INSTRUCTIONS) {
+      returnState = gameState;
     }
-    setScreen(target);
+    transitionTo(target);
   }
 
   function updateUI() {
     const lvl = LEVELS[levelIndex];
     levelSubtitleEl.textContent = `Level ${levelIndex + 1} · ${lvl.name}`;
+    livesCountEl.textContent = `${lives}`;
     bobbinCountEl.textContent = `${collected} / ${bobbins.length}`;
     turnCountEl.textContent = `${turns}`;
     hintTextEl.textContent = lvl.hint;
@@ -594,7 +660,7 @@
   }
 
   function update(dt) {
-    if (screen === "paused") return;
+    if (gameState === GAME_STATE.PAUSED) return;
     time += dt;
 
     quads.forEach(q => {
@@ -624,7 +690,7 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    if (screen !== "playing" || !shuttle.active || shuttle.won) return;
+    if (gameState !== GAME_STATE.PLAYING || !shuttle.active || shuttle.won) return;
 
     let bouncedThisFrame = false;
     const subDt = dt / SUBSTEPS;
@@ -645,7 +711,13 @@
         if (Math.hypot(shuttle.x - pin.x, shuttle.y - pin.y) < PIN_RADIUS + SHUTTLE_RADIUS - 2) {
           audio.snag();
           spawnBurst(shuttle.x, shuttle.y, "#b84a39", 18);
-          resetShuttle();
+          lives = Math.max(0, lives - 1);
+          if (lives === 0) {
+            shuttle.active = false;
+            showGameOverOverlay();
+          } else {
+            resetShuttle();
+          }
           return;
         }
       }
@@ -659,7 +731,11 @@
         spawnBurst(goal.x, goal.y, "#e6be6c", 26);
         spawnBurst(goal.x, goal.y, "#b84a39", 12);
         spawnBurst(goal.x, goal.y, "#2d5a7b", 12);
-        showWinOverlay();
+        if (levelIndex === LEVELS.length - 1) {
+          showVictoryOverlay();
+        } else {
+          showWinOverlay();
+        }
         renderLevelButtons();
         return;
       }
@@ -682,8 +758,28 @@
       span.textContent = "✦";
       winBobbinsEl.appendChild(span);
     }
-    nextBtn.textContent = levelIndex === LEVELS.length - 1 ? "Play Again" : "Next Pattern";
-    setScreen("won");
+    nextBtn.textContent = "Next Pattern";
+    transitionTo(GAME_STATE.LEVEL_COMPLETE);
+  }
+
+  function showVictoryOverlay() {
+    let total = 0;
+    bestBobbins.forEach(v => { total += v; });
+    const maxTotal = LEVELS.reduce((acc, lvl) => acc + lvl.bobbins.length, 0);
+    victoryMetaEl.textContent = `Completed all ${LEVELS.length} patterns · ${total}/${maxTotal} golden bobbins earned.`;
+    victoryBobbinsEl.innerHTML = "";
+    for (let i = 0; i < Math.min(6, solvedLevels.size); i++) {
+      const span = document.createElement("span");
+      span.className = "overlay-bobbin-dot earned";
+      span.textContent = "✦";
+      victoryBobbinsEl.appendChild(span);
+    }
+    transitionTo(GAME_STATE.VICTORY);
+  }
+
+  function showGameOverOverlay() {
+    gameoverMetaEl.textContent = `Out of shuttles on Level ${levelIndex + 1} (${LEVELS[levelIndex].name}).`;
+    transitionTo(GAME_STATE.GAME_OVER);
   }
 
   // Rendering
@@ -905,7 +1001,7 @@
 
   function drawQuadrupoles() {
     quads.forEach((q, idx) => {
-      const hovered = screen === "playing" && idx === hoverQuadIndex;
+      const hovered = gameState === GAME_STATE.PLAYING && idx === hoverQuadIndex;
       ctx.save();
       ctx.translate(q.x, q.y);
 
@@ -1114,7 +1210,7 @@
 
   // Canvas events
   canvas.addEventListener("pointermove", evt => {
-    if (screen !== "playing") {
+    if (gameState !== GAME_STATE.PLAYING) {
       hoverQuadIndex = -1;
       canvas.style.cursor = "default";
       return;
@@ -1129,7 +1225,7 @@
   });
 
   canvas.addEventListener("click", evt => {
-    if (screen !== "playing") return;
+    if (gameState !== GAME_STATE.PLAYING) return;
     const pt = getCanvasCoords(evt);
     const idx = findQuadAt(pt.x, pt.y);
     if (idx >= 0) {
@@ -1140,33 +1236,39 @@
 
   canvas.addEventListener("contextmenu", evt => {
     evt.preventDefault();
-    if (screen !== "playing") return;
+    if (gameState !== GAME_STATE.PLAYING) return;
     const pt = getCanvasCoords(evt);
     const idx = findQuadAt(pt.x, pt.y);
     if (idx >= 0) flipQuad(idx);
   });
 
   // Button wiring
-  startPlayBtn.addEventListener("click", () => setScreen("playing"));
-  startLevelsBtn.addEventListener("click", () => openOverlay("levels"));
-  startInstructionsBtn.addEventListener("click", () => openOverlay("instructions"));
+  startPlayBtn.addEventListener("click", () => transitionTo(GAME_STATE.PLAYING));
+  startLevelsBtn.addEventListener("click", () => openOverlay(GAME_STATE.LEVEL_SELECT));
+  startInstructionsBtn.addEventListener("click", () => openOverlay(GAME_STATE.INSTRUCTIONS));
 
-  levelBackBtn.addEventListener("click", () => setScreen(returnScreen));
-  instructionsBtn.addEventListener("click", () => openOverlay("instructions"));
-  instructionsCloseBtn.addEventListener("click", () => setScreen(returnScreen));
+  levelBackBtn.addEventListener("click", () => transitionTo(returnState));
+  instructionsBtn.addEventListener("click", () => openOverlay(GAME_STATE.INSTRUCTIONS));
+  instructionsCloseBtn.addEventListener("click", () => transitionTo(returnState));
 
   pauseBtn.addEventListener("click", togglePause);
-  resumeBtn.addEventListener("click", () => setScreen("playing"));
-  pauseRestartBtn.addEventListener("click", () => loadLevel(levelIndex, true));
-  pauseLevelsBtn.addEventListener("click", () => openOverlay("levels"));
-  pauseMenuBtn.addEventListener("click", () => setScreen("start"));
+  resumeBtn.addEventListener("click", () => transitionTo(GAME_STATE.PLAYING));
+  pauseRestartBtn.addEventListener("click", () => initLevel(levelIndex, GAME_STATE.PLAYING));
+  pauseLevelsBtn.addEventListener("click", () => openOverlay(GAME_STATE.LEVEL_SELECT));
+  pauseMenuBtn.addEventListener("click", () => transitionTo(GAME_STATE.MENU));
 
   launchBtn.addEventListener("click", launchShuttle);
-  restartBtn.addEventListener("click", () => loadLevel(levelIndex, true));
-  levelsOpenBtn.addEventListener("click", () => openOverlay("levels"));
+  restartBtn.addEventListener("click", () => initLevel(levelIndex, GAME_STATE.PLAYING));
+  levelsOpenBtn.addEventListener("click", () => openOverlay(GAME_STATE.LEVEL_SELECT));
 
-  replayBtn.addEventListener("click", () => loadLevel(levelIndex, true));
-  nextBtn.addEventListener("click", () => loadLevel(levelIndex + 1, true));
+  replayBtn.addEventListener("click", () => initLevel(levelIndex, GAME_STATE.PLAYING));
+  nextBtn.addEventListener("click", () => initLevel(levelIndex + 1, GAME_STATE.PLAYING));
+
+  victoryLevelsBtn.addEventListener("click", () => openOverlay(GAME_STATE.LEVEL_SELECT));
+  victoryMenuBtn.addEventListener("click", () => transitionTo(GAME_STATE.MENU));
+
+  gameoverMenuBtn.addEventListener("click", () => transitionTo(GAME_STATE.MENU));
+  gameoverRetryBtn.addEventListener("click", () => initLevel(levelIndex, GAME_STATE.PLAYING));
 
   soundBtn.addEventListener("click", () => {
     audio.muted = !audio.muted;
@@ -1178,12 +1280,17 @@
       evt.preventDefault();
       launchShuttle();
     } else if (evt.key === "r" || evt.key === "R") {
-      if (screen === "playing" || screen === "paused" || screen === "won") {
-        loadLevel(levelIndex, true);
+      if (
+        gameState === GAME_STATE.PLAYING ||
+        gameState === GAME_STATE.PAUSED ||
+        gameState === GAME_STATE.LEVEL_COMPLETE ||
+        gameState === GAME_STATE.GAME_OVER
+      ) {
+        initLevel(levelIndex, GAME_STATE.PLAYING);
       }
     } else if (evt.key === "p" || evt.key === "P" || evt.key === "Escape") {
-      if (screen === "instructions" || screen === "levels") {
-        setScreen(returnScreen);
+      if (gameState === GAME_STATE.INSTRUCTIONS || gameState === GAME_STATE.LEVEL_SELECT) {
+        transitionTo(returnState);
       } else {
         togglePause();
       }
@@ -1191,18 +1298,19 @@
       audio.muted = !audio.muted;
       updateUI();
     } else if (evt.key === "?") {
-      openOverlay("instructions");
-    } else if ((evt.key === "f" || evt.key === "F") && screen === "playing" && hoverQuadIndex >= 0) {
+      openOverlay(GAME_STATE.INSTRUCTIONS);
+    } else if ((evt.key === "f" || evt.key === "F") && gameState === GAME_STATE.PLAYING && hoverQuadIndex >= 0) {
       flipQuad(hoverQuadIndex);
     }
   });
 
-  // Main fixed-timestep loop
-  let last = performance.now();
+  // Main fixed-timestep loop with duplicate-loop prevention
+  let last = 0;
   let acc = 0;
 
   function loop(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    if (!loopRunning) return;
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     acc += dt;
     while (acc >= DT_FIXED) {
@@ -1210,11 +1318,18 @@
       acc -= DT_FIXED;
     }
     render();
-    requestAnimationFrame(loop);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function startLoop() {
+    if (loopRunning) return;
+    loopRunning = true;
+    last = performance.now();
+    acc = 0;
+    rafId = requestAnimationFrame(loop);
   }
 
   resizeCanvas();
-  loadLevel(0, false);
-  setScreen("start");
-  requestAnimationFrame(loop);
+  initLevel(0, GAME_STATE.MENU);
+  startLoop();
 })();

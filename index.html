@@ -30,6 +30,10 @@
       </div>
 
       <div class="hud-stats">
+        <div class="stat-pill" title="Remaining shuttles">
+          <span class="stat-label">Shuttles</span>
+          <span class="stat-value" id="lives-count">3</span>
+        </div>
         <div class="stat-pill" title="Golden bobbins collected">
           <span class="stat-label">Bobbins</span>
           <span class="stat-value" id="bobbin-count">0 / 3</span>
@@ -111,7 +115,7 @@
           </div>
         </div>
 
-        <!-- Win Overlay -->
+        <!-- Win / Level Complete Overlay -->
         <div class="overlay-card hidden" id="win-overlay" role="dialog" aria-modal="true" aria-live="polite">
           <div class="overlay-stitch">
             <p class="overlay-kicker">Pattern Complete</p>
@@ -121,6 +125,33 @@
             <div class="overlay-actions">
               <button class="btn btn-linen" id="replay-btn" type="button">Replay</button>
               <button class="btn btn-primary" id="next-btn" type="button">Next Pattern</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Victory Overlay (All Levels Complete) -->
+        <div class="overlay-card hidden" id="victory-overlay" role="dialog" aria-modal="true" aria-live="polite">
+          <div class="overlay-stitch overlay-wide">
+            <p class="overlay-kicker">Master Weaver</p>
+            <h2 class="overlay-title">Grand Loom Complete!</h2>
+            <div class="overlay-bobbins" id="victory-bobbins" aria-label="Total bobbins earned"></div>
+            <p class="overlay-meta" id="victory-meta">You have woven every tapestry pattern.</p>
+            <div class="overlay-actions">
+              <button class="btn btn-linen" id="victory-levels-btn" type="button">Level Select</button>
+              <button class="btn btn-primary" id="victory-menu-btn" type="button">Main Menu</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Game Over Overlay -->
+        <div class="overlay-card hidden" id="gameover-overlay" role="dialog" aria-modal="true" aria-live="polite">
+          <div class="overlay-stitch">
+            <p class="overlay-kicker">Thread Snagged</p>
+            <h2 class="overlay-title">Game Over</h2>
+            <p class="overlay-meta" id="gameover-meta">All shuttles were lost on the hazard pins.</p>
+            <div class="overlay-actions">
+              <button class="btn btn-linen" id="gameover-menu-btn" type="button">Main Menu</button>
+              <button class="btn btn-primary" id="gameover-retry-btn" type="button">Try Again</button>
             </div>
           </div>
         </div>
