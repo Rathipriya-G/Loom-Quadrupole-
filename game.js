@@ -171,21 +171,20 @@
   const LEVELS = [
     {
       name: "First Warp",
-      hint: "Click the brass quadrupole to rotate its saddle 45°, then press Space.",
+      hint: "Beginner tip: Try flipping Node 1 or Node 2 (right-click, F, or ⇄ Flip) to balance OUT A and OUT B, then press Space!",
       emitter: { x: 96, y: 280, vx: 215, vy: 0 },
       goal: { x: 856, y: 280 },
       quads: [
-        { x: 480, y: 280, angle: Math.PI / 4, polarity: 1, strength: 1.05 }
+        { x: 340, y: 265, angle: 0, polarity: 1, strength: 1.0 },
+        { x: 610, y: 295, angle: Math.PI / 4, polarity: -1, strength: 1.0 }
       ],
       bobbins: [
-        { x: 300, y: 280 },
-        { x: 480, y: 215 },
-        { x: 660, y: 280 }
+        { x: 245, y: 280 },
+        { x: 475, y: 270 },
+        { x: 730, y: 280 }
       ],
       battens: [],
-      pins: [
-        { x: 480, y: 390 }
-      ]
+      pins: []
     },
     {
       name: "Cross-Stitch",
