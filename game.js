@@ -10,24 +10,68 @@
   const SUBSTEPS = 6;
   const DT_FIXED = 1 / 60;
 
+  const canvasWrap = document.getElementById("canvas-wrap");
   const canvas = document.getElementById("loom-canvas");
   const ctx = canvas.getContext("2d");
 
   const levelSubtitleEl = document.getElementById("level-subtitle");
   const bobbinCountEl = document.getElementById("bobbin-count");
   const turnCountEl = document.getElementById("turn-count");
+  const instructionsBtn = document.getElementById("instructions-btn");
+  const pauseBtn = document.getElementById("pause-btn");
   const soundBtn = document.getElementById("sound-btn");
   const soundIcon = document.getElementById("sound-icon");
   const launchBtn = document.getElementById("launch-btn");
-  const resetBtn = document.getElementById("reset-btn");
+  const restartBtn = document.getElementById("restart-btn");
+  const levelsOpenBtn = document.getElementById("levels-open-btn");
   const hintTextEl = document.getElementById("hint-text");
   const levelStripEl = document.getElementById("level-strip");
+
+  // Overlays
+  const startOverlay = document.getElementById("start-overlay");
+  const startPlayBtn = document.getElementById("start-play-btn");
+  const startLevelsBtn = document.getElementById("start-levels-btn");
+  const startInstructionsBtn = document.getElementById("start-instructions-btn");
+
+  const levelOverlay = document.getElementById("level-overlay");
+  const levelGridEl = document.getElementById("level-grid");
+  const levelBackBtn = document.getElementById("level-back-btn");
+
+  const instructionsOverlay = document.getElementById("instructions-overlay");
+  const instructionsCloseBtn = document.getElementById("instructions-close-btn");
+
+  const pauseOverlay = document.getElementById("pause-overlay");
+  const resumeBtn = document.getElementById("resume-btn");
+  const pauseRestartBtn = document.getElementById("pause-restart-btn");
+  const pauseLevelsBtn = document.getElementById("pause-levels-btn");
+  const pauseMenuBtn = document.getElementById("pause-menu-btn");
+
   const winOverlay = document.getElementById("win-overlay");
   const winTitleEl = document.getElementById("win-title");
   const winBobbinsEl = document.getElementById("win-bobbins");
   const winMetaEl = document.getElementById("win-meta");
   const replayBtn = document.getElementById("replay-btn");
   const nextBtn = document.getElementById("next-btn");
+
+  // Canvas responsive scaling state (maintains consistent WORLD_W x WORLD_H coords)
+  let viewScale = 1;
+  let viewDpr = 1;
+
+  function resizeCanvas() {
+    const rect = canvasWrap.getBoundingClientRect();
+    const width = Math.max(1, Math.round(rect.width));
+    const height = Math.max(1, Math.round(rect.height));
+    viewDpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * viewDpr);
+    canvas.height = Math.round(height * viewDpr);
+    viewScale = Math.min(width / WORLD_W, height / WORLD_H);
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(resizeCanvas);
+    ro.observe(canvasWrap);
+  }
+  window.addEventListener("resize", resizeCanvas);
 
   // Procedural Web Audio API sound engine
   class LoomAudio {
@@ -239,9 +283,13 @@
     }
   ];
 
-  // State
+  // Game & UI state
+  let screen = "start"; // "start" | "playing" | "paused" | "levels" | "instructions" | "won"
+  let returnScreen = "start";
   let levelIndex = 0;
   let solvedLevels = new Set();
+  let bestBobbins = new Map();
+
   let quads = [];
   let bobbins = [];
   let battens = [];
@@ -275,7 +323,19 @@
     phase: i * 1.1
   }));
 
-  function loadLevel(idx) {
+  function setScreen(next) {
+    screen = next;
+    startOverlay.classList.toggle("hidden", next !== "start");
+    levelOverlay.classList.toggle("hidden", next !== "levels");
+    instructionsOverlay.classList.toggle("hidden", next !== "instructions");
+    pauseOverlay.classList.toggle("hidden", next !== "paused");
+    winOverlay.classList.toggle("hidden", next !== "won");
+    pauseBtn.classList.toggle("active-state", next === "paused");
+    pauseBtn.textContent = next === "paused" ? "▶" : "❚❚";
+    if (next === "levels") renderLevelGrid();
+  }
+
+  function loadLevel(idx, showPlaying = true) {
     levelIndex = (idx + LEVELS.length) % LEVELS.length;
     const lvl = LEVELS[levelIndex];
     emitter = { ...lvl.emitter };
@@ -287,11 +347,11 @@
     turns = 0;
     collected = 0;
     particles = [];
-    winOverlay.classList.add("hidden");
     resetShuttle();
     computePreview();
     updateUI();
     renderLevelButtons();
+    if (showPlaying) setScreen("playing");
   }
 
   function resetShuttle() {
@@ -306,19 +366,38 @@
     };
     bobbins.forEach(b => { b.taken = false; });
     collected = 0;
-    winOverlay.classList.add("hidden");
     updateUI();
   }
 
   function launchShuttle() {
-    if (shuttle.won) {
-      loadLevel(levelIndex + 1);
+    if (screen === "start") {
+      setScreen("playing");
       return;
     }
+    if (screen === "won") {
+      loadLevel(levelIndex + 1, true);
+      return;
+    }
+    if (screen !== "playing") return;
     resetShuttle();
     shuttle.active = true;
     audio.launch();
     spawnBurst(emitter.x, emitter.y, "#e6be6c", 10);
+  }
+
+  function togglePause() {
+    if (screen === "playing") {
+      setScreen("paused");
+    } else if (screen === "paused") {
+      setScreen("playing");
+    }
+  }
+
+  function openOverlay(target) {
+    if (screen !== "levels" && screen !== "instructions") {
+      returnScreen = screen;
+    }
+    setScreen(target);
   }
 
   function updateUI() {
@@ -341,8 +420,40 @@
       if (solvedLevels.has(i)) btn.classList.add("solved");
       btn.textContent = String(i + 1);
       btn.title = `${i + 1}: ${lvl.name}`;
-      btn.addEventListener("click", () => loadLevel(i));
+      btn.addEventListener("click", () => loadLevel(i, true));
       levelStripEl.appendChild(btn);
+    });
+  }
+
+  function renderLevelGrid() {
+    levelGridEl.innerHTML = "";
+    LEVELS.forEach((lvl, i) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "level-card";
+      if (i === levelIndex) card.classList.add("active");
+      if (solvedLevels.has(i)) card.classList.add("solved");
+
+      const num = document.createElement("span");
+      num.className = "level-card-num";
+      num.textContent = String(i + 1);
+
+      const name = document.createElement("span");
+      name.className = "level-card-name";
+      name.textContent = lvl.name;
+
+      const badge = document.createElement("span");
+      badge.className = "level-card-badge";
+      if (solvedLevels.has(i)) {
+        const stars = bestBobbins.get(i) || 0;
+        badge.textContent = `✓ ${"✦".repeat(stars)}`;
+      } else {
+        badge.textContent = "";
+      }
+
+      card.append(num, name, badge);
+      card.addEventListener("click", () => loadLevel(i, true));
+      levelGridEl.appendChild(card);
     });
   }
 
@@ -364,13 +475,11 @@
       const lx = rx * c - ry * s;
       const ly = rx * s + ry * c;
 
-      // Smooth saddle strength with gentle inverse falloff so orbits feel tactile
       const k = q.polarity * q.strength * 2.6;
       const falloff = 1 / (1 + d2 / (115 * 115));
       const lax = -k * lx * falloff;
       const lay = k * ly * falloff;
 
-      // Rotate acceleration back to world coordinates
       const c2 = Math.cos(q.angle);
       const s2 = Math.sin(q.angle);
       ax += lax * c2 - lay * s2;
@@ -384,7 +493,6 @@
     p.vx += ax * dt;
     p.vy += ay * dt;
 
-    // Gentle speed clamp so trajectories stay readable
     const spd = Math.hypot(p.vx, p.vy);
     if (spd > MAX_SPEED) {
       const scale = MAX_SPEED / spd;
@@ -395,7 +503,6 @@
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    // Timber frame boundary bounce
     const pad = 20 + SHUTTLE_RADIUS;
     let bounced = false;
     if (p.x < pad) {
@@ -417,7 +524,6 @@
       bounced = true;
     }
 
-    // Wooden battens collision (circle vs AABB)
     for (let i = 0; i < battens.length; i++) {
       const r = battens[i];
       const cx = Math.max(r.x, Math.min(p.x, r.x + r.w));
@@ -488,9 +594,9 @@
   }
 
   function update(dt) {
+    if (screen === "paused") return;
     time += dt;
 
-    // Smooth visual rotation for quadrupoles
     quads.forEach(q => {
       let diff = q.angle - q.visualAngle;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -499,7 +605,6 @@
       if (q.pulse > 0) q.pulse = Math.max(0, q.pulse - dt * 3);
     });
 
-    // Ambient loft dust
     dustMotes.forEach(m => {
       m.y -= m.speed * dt;
       m.x += Math.sin(time * 0.4 + m.phase) * 5 * dt;
@@ -509,7 +614,6 @@
       }
     });
 
-    // Particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.x += p.vx * dt;
@@ -520,14 +624,13 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    if (!shuttle.active || shuttle.won) return;
+    if (screen !== "playing" || !shuttle.active || shuttle.won) return;
 
     let bouncedThisFrame = false;
     const subDt = dt / SUBSTEPS;
     for (let s = 0; s < SUBSTEPS; s++) {
       if (stepParticle(shuttle, subDt)) bouncedThisFrame = true;
 
-      // Bobbin pickup
       for (const b of bobbins) {
         if (!b.taken && Math.hypot(shuttle.x - b.x, shuttle.y - b.y) < BOBBIN_RADIUS + SHUTTLE_RADIUS + 2) {
           b.taken = true;
@@ -538,7 +641,6 @@
         }
       }
 
-      // Hazard pin collision
       for (const pin of pins) {
         if (Math.hypot(shuttle.x - pin.x, shuttle.y - pin.y) < PIN_RADIUS + SHUTTLE_RADIUS - 2) {
           audio.snag();
@@ -548,11 +650,11 @@
         }
       }
 
-      // Goal check
       if (Math.hypot(shuttle.x - goal.x, shuttle.y - goal.y) < GOAL_RADIUS) {
         shuttle.won = true;
         shuttle.active = false;
         solvedLevels.add(levelIndex);
+        bestBobbins.set(levelIndex, Math.max(bestBobbins.get(levelIndex) || 0, collected));
         audio.win();
         spawnBurst(goal.x, goal.y, "#e6be6c", 26);
         spawnBurst(goal.x, goal.y, "#b84a39", 12);
@@ -581,12 +683,11 @@
       winBobbinsEl.appendChild(span);
     }
     nextBtn.textContent = levelIndex === LEVELS.length - 1 ? "Play Again" : "Next Pattern";
-    winOverlay.classList.remove("hidden");
+    setScreen("won");
   }
 
   // Rendering
   function drawBackground() {
-    // Warm sunlit linen base
     const grad = ctx.createRadialGradient(WORLD_W * 0.2, WORLD_H * 0.12, 40, WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.8);
     grad.addColorStop(0, "#fcf8f0");
     grad.addColorStop(0.55, "#f4ecde");
@@ -594,7 +695,6 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Woven warp & weft grid
     ctx.save();
     ctx.strokeStyle = "rgba(112, 85, 62, 0.10)";
     ctx.lineWidth = 1;
@@ -611,7 +711,6 @@
       ctx.stroke();
     }
 
-    // Stitched inner border
     ctx.strokeStyle = "rgba(138, 98, 32, 0.42)";
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 6]);
@@ -619,7 +718,6 @@
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Soft field streamlines
     ctx.save();
     const step = 48;
     for (let x = 64; x < WORLD_W - 40; x += step) {
@@ -638,7 +736,6 @@
         ctx.lineTo(x + nx * len * 0.6, y + ny * len * 0.6);
         ctx.stroke();
 
-        // Tiny arrowhead dot
         ctx.fillStyle = `rgba(184, 74, 57, ${(alpha * 0.9).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(x + nx * len * 0.6, y + ny * len * 0.6, 1.6, 0, Math.PI * 2);
@@ -647,7 +744,6 @@
     }
     ctx.restore();
 
-    // Ambient loft dust motes
     ctx.save();
     dustMotes.forEach(m => {
       ctx.fillStyle = "rgba(255, 248, 224, 0.55)";
@@ -714,7 +810,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Stitched X hazard mark
       ctx.strokeStyle = "#fff5eb";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -810,11 +905,10 @@
 
   function drawQuadrupoles() {
     quads.forEach((q, idx) => {
-      const hovered = idx === hoverQuadIndex;
+      const hovered = screen === "playing" && idx === hoverQuadIndex;
       ctx.save();
       ctx.translate(q.x, q.y);
 
-      // Halo when hovered or pulsed
       if (hovered || q.pulse > 0) {
         ctx.strokeStyle = hovered ? "rgba(200, 150, 62, 0.72)" : `rgba(200, 150, 62, ${q.pulse * 0.6})`;
         ctx.lineWidth = 3;
@@ -825,7 +919,6 @@
 
       ctx.rotate(q.visualAngle);
 
-      // Brass backing plate
       ctx.shadowColor = "rgba(43, 33, 26, 0.25)";
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 3;
@@ -838,7 +931,6 @@
       ctx.stroke();
       ctx.shadowColor = "transparent";
 
-      // Crosshair threads showing focusing vs defocusing axes
       ctx.strokeStyle = "rgba(184, 74, 57, 0.45)";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -852,7 +944,6 @@
       ctx.lineTo(0, QUAD_RADIUS - 6);
       ctx.stroke();
 
-      // 4 alternating poles
       const poleDist = 23;
       const poles = [
         { x: poleDist, y: 0, sign: q.polarity },
@@ -878,7 +969,6 @@
         ctx.fillText(isPos ? "+" : "−", p.x, p.y + 0.5);
       });
 
-      // Center brass rivet
       ctx.fillStyle = "#c8963e";
       ctx.strokeStyle = "#5c4334";
       ctx.lineWidth = 1.5;
@@ -892,7 +982,6 @@
   }
 
   function drawShuttle() {
-    // Silk trail
     if (shuttle.trail.length > 1) {
       ctx.save();
       ctx.lineWidth = 4;
@@ -910,7 +999,6 @@
       ctx.restore();
     }
 
-    // Shuttle orb
     ctx.save();
     ctx.shadowColor = "rgba(43, 33, 26, 0.3)";
     ctx.shadowBlur = 8;
@@ -960,6 +1048,16 @@
   }
 
   function render() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Center & scale logical 960x560 world cleanly inside the backing buffer
+    const drawW = WORLD_W * viewScale * viewDpr;
+    const drawH = WORLD_H * viewScale * viewDpr;
+    const offsetX = (canvas.width - drawW) * 0.5;
+    const offsetY = (canvas.height - drawH) * 0.5;
+    ctx.setTransform(viewScale * viewDpr, 0, 0, viewScale * viewDpr, offsetX, offsetY);
+
     drawBackground();
     drawPreview();
     drawBattens();
@@ -974,9 +1072,12 @@
 
   function getCanvasCoords(evt) {
     const rect = canvas.getBoundingClientRect();
+    const cssScale = Math.min(rect.width / WORLD_W, rect.height / WORLD_H);
+    const offsetX = (rect.width - WORLD_W * cssScale) * 0.5;
+    const offsetY = (rect.height - WORLD_H * cssScale) * 0.5;
     return {
-      x: ((evt.clientX - rect.left) / rect.width) * WORLD_W,
-      y: ((evt.clientY - rect.top) / rect.height) * WORLD_H
+      x: (evt.clientX - rect.left - offsetX) / cssScale,
+      y: (evt.clientY - rect.top - offsetY) / cssScale
     };
   }
 
@@ -1011,8 +1112,13 @@
     updateUI();
   }
 
-  // Events
+  // Canvas events
   canvas.addEventListener("pointermove", evt => {
+    if (screen !== "playing") {
+      hoverQuadIndex = -1;
+      canvas.style.cursor = "default";
+      return;
+    }
     const pt = getCanvasCoords(evt);
     hoverQuadIndex = findQuadAt(pt.x, pt.y);
     canvas.style.cursor = hoverQuadIndex >= 0 ? "pointer" : "default";
@@ -1023,7 +1129,7 @@
   });
 
   canvas.addEventListener("click", evt => {
-    if (shuttle.won) return;
+    if (screen !== "playing") return;
     const pt = getCanvasCoords(evt);
     const idx = findQuadAt(pt.x, pt.y);
     if (idx >= 0) {
@@ -1034,16 +1140,33 @@
 
   canvas.addEventListener("contextmenu", evt => {
     evt.preventDefault();
-    if (shuttle.won) return;
+    if (screen !== "playing") return;
     const pt = getCanvasCoords(evt);
     const idx = findQuadAt(pt.x, pt.y);
     if (idx >= 0) flipQuad(idx);
   });
 
+  // Button wiring
+  startPlayBtn.addEventListener("click", () => setScreen("playing"));
+  startLevelsBtn.addEventListener("click", () => openOverlay("levels"));
+  startInstructionsBtn.addEventListener("click", () => openOverlay("instructions"));
+
+  levelBackBtn.addEventListener("click", () => setScreen(returnScreen));
+  instructionsBtn.addEventListener("click", () => openOverlay("instructions"));
+  instructionsCloseBtn.addEventListener("click", () => setScreen(returnScreen));
+
+  pauseBtn.addEventListener("click", togglePause);
+  resumeBtn.addEventListener("click", () => setScreen("playing"));
+  pauseRestartBtn.addEventListener("click", () => loadLevel(levelIndex, true));
+  pauseLevelsBtn.addEventListener("click", () => openOverlay("levels"));
+  pauseMenuBtn.addEventListener("click", () => setScreen("start"));
+
   launchBtn.addEventListener("click", launchShuttle);
-  resetBtn.addEventListener("click", resetShuttle);
-  replayBtn.addEventListener("click", () => loadLevel(levelIndex));
-  nextBtn.addEventListener("click", () => loadLevel(levelIndex + 1));
+  restartBtn.addEventListener("click", () => loadLevel(levelIndex, true));
+  levelsOpenBtn.addEventListener("click", () => openOverlay("levels"));
+
+  replayBtn.addEventListener("click", () => loadLevel(levelIndex, true));
+  nextBtn.addEventListener("click", () => loadLevel(levelIndex + 1, true));
 
   soundBtn.addEventListener("click", () => {
     audio.muted = !audio.muted;
@@ -1055,11 +1178,21 @@
       evt.preventDefault();
       launchShuttle();
     } else if (evt.key === "r" || evt.key === "R") {
-      resetShuttle();
+      if (screen === "playing" || screen === "paused" || screen === "won") {
+        loadLevel(levelIndex, true);
+      }
+    } else if (evt.key === "p" || evt.key === "P" || evt.key === "Escape") {
+      if (screen === "instructions" || screen === "levels") {
+        setScreen(returnScreen);
+      } else {
+        togglePause();
+      }
     } else if (evt.key === "m" || evt.key === "M") {
       audio.muted = !audio.muted;
       updateUI();
-    } else if ((evt.key === "f" || evt.key === "F") && hoverQuadIndex >= 0) {
+    } else if (evt.key === "?") {
+      openOverlay("instructions");
+    } else if ((evt.key === "f" || evt.key === "F") && screen === "playing" && hoverQuadIndex >= 0) {
       flipQuad(hoverQuadIndex);
     }
   });
@@ -1080,6 +1213,8 @@
     requestAnimationFrame(loop);
   }
 
-  loadLevel(0);
+  resizeCanvas();
+  loadLevel(0, false);
+  setScreen("start");
   requestAnimationFrame(loop);
 })();

@@ -38,6 +38,8 @@
           <span class="stat-label">Turns</span>
           <span class="stat-value" id="turn-count">0</span>
         </div>
+        <button class="icon-btn" id="instructions-btn" type="button" aria-label="Instructions" title="Instructions (?)">?</button>
+        <button class="icon-btn" id="pause-btn" type="button" aria-label="Pause game" title="Pause (P)">❚❚</button>
         <button class="icon-btn" id="sound-btn" type="button" aria-label="Toggle sound" title="Toggle sound (M)">
           <span id="sound-icon">♫</span>
         </button>
@@ -45,17 +47,79 @@
     </header>
 
     <section class="loom-frame">
-      <div class="canvas-wrap">
+      <div class="canvas-wrap" id="canvas-wrap">
         <canvas id="loom-canvas" width="960" height="560" aria-label="Loom Quadrupole game board"></canvas>
 
-        <div class="overlay-card hidden" id="win-overlay" role="dialog" aria-live="polite">
+        <!-- Start Screen Overlay -->
+        <div class="overlay-card" id="start-overlay" role="dialog" aria-modal="true" aria-labelledby="start-title">
+          <div class="overlay-stitch overlay-wide">
+            <p class="overlay-kicker">Tapestry Loft Atelier</p>
+            <h2 class="overlay-title" id="start-title">Loom Quadrupole</h2>
+            <p class="overlay-meta">
+              Guide the brass silk shuttle through alternating quadrupole fields to thread the golden eyelet.
+            </p>
+            <div class="overlay-actions overlay-stack-sm">
+              <button class="btn btn-primary" id="start-play-btn" type="button">Play</button>
+              <button class="btn btn-linen" id="start-levels-btn" type="button">Level Select</button>
+              <button class="btn btn-linen" id="start-instructions-btn" type="button">Instructions</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Level Selection Overlay -->
+        <div class="overlay-card hidden" id="level-overlay" role="dialog" aria-modal="true" aria-labelledby="level-select-title">
+          <div class="overlay-stitch overlay-wide">
+            <p class="overlay-kicker">Choose a Pattern</p>
+            <h2 class="overlay-title" id="level-select-title">Level Select</h2>
+            <div class="level-grid" id="level-grid"></div>
+            <div class="overlay-actions">
+              <button class="btn btn-linen" id="level-back-btn" type="button">Back</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Instructions Overlay -->
+        <div class="overlay-card hidden" id="instructions-overlay" role="dialog" aria-modal="true" aria-labelledby="instructions-title">
+          <div class="overlay-stitch overlay-wide">
+            <p class="overlay-kicker">Weaver's Guide</p>
+            <h2 class="overlay-title" id="instructions-title">How to Play</h2>
+            <ul class="instructions-list">
+              <li><strong>Rotate (45°):</strong> Left-click a brass quadrupole node to turn its saddle axes.</li>
+              <li><strong>Flip Polarity:</strong> Right-click, Shift+click, or press <kbd>F</kbd> while hovering to swap <code>+</code> and <code>−</code> poles.</li>
+              <li><strong>Weave Shuttle:</strong> Click <em>Weave Shuttle</em> or press <kbd>Space</kbd> to launch toward the golden <strong>Eye</strong>.</li>
+              <li><strong>Collect &amp; Avoid:</strong> Gather golden bobbins, bounce off walnut battens, and avoid red hazard pins.</li>
+              <li><strong>Shortcuts:</strong> <kbd>P</kbd> Pause · <kbd>R</kbd> Restart · <kbd>M</kbd> Sound.</li>
+            </ul>
+            <div class="overlay-actions">
+              <button class="btn btn-primary" id="instructions-close-btn" type="button">Got It</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pause Overlay -->
+        <div class="overlay-card hidden" id="pause-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+          <div class="overlay-stitch">
+            <p class="overlay-kicker">Loom Paused</p>
+            <h2 class="overlay-title" id="pause-title">Paused</h2>
+            <p class="overlay-meta" id="pause-meta">Take a breath and inspect your warp.</p>
+            <div class="overlay-actions overlay-grid-actions">
+              <button class="btn btn-primary" id="resume-btn" type="button">Resume</button>
+              <button class="btn btn-linen" id="pause-restart-btn" type="button">Restart Level</button>
+              <button class="btn btn-linen" id="pause-levels-btn" type="button">Level Select</button>
+              <button class="btn btn-linen" id="pause-menu-btn" type="button">Main Menu</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Win Overlay -->
+        <div class="overlay-card hidden" id="win-overlay" role="dialog" aria-modal="true" aria-live="polite">
           <div class="overlay-stitch">
             <p class="overlay-kicker">Pattern Complete</p>
             <h2 class="overlay-title" id="win-title">Tapestry Woven!</h2>
             <div class="overlay-bobbins" id="win-bobbins" aria-label="Bobbins earned"></div>
             <p class="overlay-meta" id="win-meta">Completed in 0 turns</p>
             <div class="overlay-actions">
-              <button class="btn btn-secondary" id="replay-btn" type="button">Replay</button>
+              <button class="btn btn-linen" id="replay-btn" type="button">Replay</button>
               <button class="btn btn-primary" id="next-btn" type="button">Next Pattern</button>
             </div>
           </div>
@@ -68,9 +132,12 @@
             <span>Weave Shuttle</span>
             <kbd>Space</kbd>
           </button>
-          <button class="btn btn-secondary" id="reset-btn" type="button">
-            <span>Reset</span>
+          <button class="btn btn-secondary" id="restart-btn" type="button" title="Restart current level (R)">
+            <span>Restart</span>
             <kbd>R</kbd>
+          </button>
+          <button class="btn btn-secondary" id="levels-open-btn" type="button" title="Open level selection">
+            <span>Levels</span>
           </button>
         </div>
 
@@ -78,7 +145,7 @@
           Click a quadrupole to rotate 45° · Right-click (or <kbd>F</kbd>) to flip polarity
         </p>
 
-        <nav class="level-strip" id="level-strip" aria-label="Select pattern"></nav>
+        <nav class="level-strip" id="level-strip" aria-label="Quick select pattern"></nav>
       </footer>
     </section>
   </main>
