@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Loom Quadrupole — Tapestry Loft</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="loft-backdrop" aria-hidden="true"></div>
+
+  <main class="atelier-shell">
+    <header class="loft-header">
+      <div class="brand-group">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="32" height="32">
+            <rect x="3" y="3" width="30" height="30" rx="6" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M18 6v24M6 18h24" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/>
+            <circle cx="11" cy="11" r="4" fill="#b84a39"/>
+            <circle cx="25" cy="25" r="4" fill="#b84a39"/>
+            <circle cx="25" cy="11" r="4" fill="#2d5a7b"/>
+            <circle cx="11" cy="25" r="4" fill="#2d5a7b"/>
+            <circle cx="18" cy="18" r="3" fill="#d9a441"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="game-title">Loom Quadrupole</h1>
+          <p class="game-subtitle" id="level-subtitle">Level 1 · First Warp</p>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill" title="Golden bobbins collected">
+          <span class="stat-label">Bobbins</span>
+          <span class="stat-value" id="bobbin-count">0 / 3</span>
+        </div>
+        <div class="stat-pill" title="Field adjustments made">
+          <span class="stat-label">Turns</span>
+          <span class="stat-value" id="turn-count">0</span>
+        </div>
+        <button class="icon-btn" id="sound-btn" type="button" aria-label="Toggle sound" title="Toggle sound (M)">
+          <span id="sound-icon">♫</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="loom-frame">
+      <div class="canvas-wrap">
+        <canvas id="loom-canvas" width="960" height="560" aria-label="Loom Quadrupole game board"></canvas>
+
+        <div class="overlay-card hidden" id="win-overlay" role="dialog" aria-live="polite">
+          <div class="overlay-stitch">
+            <p class="overlay-kicker">Pattern Complete</p>
+            <h2 class="overlay-title" id="win-title">Tapestry Woven!</h2>
+            <div class="overlay-bobbins" id="win-bobbins" aria-label="Bobbins earned"></div>
+            <p class="overlay-meta" id="win-meta">Completed in 0 turns</p>
+            <div class="overlay-actions">
+              <button class="btn btn-secondary" id="replay-btn" type="button">Replay</button>
+              <button class="btn btn-primary" id="next-btn" type="button">Next Pattern</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="loom-controls">
+        <div class="action-group">
+          <button class="btn btn-primary" id="launch-btn" type="button">
+            <span>Weave Shuttle</span>
+            <kbd>Space</kbd>
+          </button>
+          <button class="btn btn-secondary" id="reset-btn" type="button">
+            <span>Reset</span>
+            <kbd>R</kbd>
+          </button>
+        </div>
+
+        <p class="hint-strip" id="hint-text">
+          Click a quadrupole to rotate 45° · Right-click (or <kbd>F</kbd>) to flip polarity
+        </p>
+
+        <nav class="level-strip" id="level-strip" aria-label="Select pattern"></nav>
+      </footer>
+    </section>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
