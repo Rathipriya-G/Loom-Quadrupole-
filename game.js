@@ -784,36 +784,84 @@
 
   // Rendering
   function drawBackground() {
-    const grad = ctx.createRadialGradient(WORLD_W * 0.2, WORLD_H * 0.12, 40, WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.8);
-    grad.addColorStop(0, "#fcf8f0");
-    grad.addColorStop(0.55, "#f4ecde");
-    grad.addColorStop(1, "#e8dcc7");
+    // Sunlit tapestry-loft wall & skylight glow
+    const grad = ctx.createRadialGradient(WORLD_W * 0.22, WORLD_H * 0.08, 40, WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.85);
+    grad.addColorStop(0, "#fdf9f0");
+    grad.addColorStop(0.5, "#f2e7d5");
+    grad.addColorStop(1, "#e2d1b6");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
+    // Subtle loft ceiling timber beams
     ctx.save();
-    ctx.strokeStyle = "rgba(112, 85, 62, 0.10)";
-    ctx.lineWidth = 1;
-    for (let x = 20; x < WORLD_W - 10; x += 28) {
-      ctx.beginPath();
-      ctx.moveTo(x, 20);
-      ctx.lineTo(x, WORLD_H - 20);
-      ctx.stroke();
+    ctx.fillStyle = "rgba(62, 44, 34, 0.07)";
+    ctx.fillRect(0, 0, WORLD_W, 18);
+    ctx.fillStyle = "rgba(62, 44, 34, 0.04)";
+    for (let bx = 90; bx < WORLD_W; bx += 260) {
+      ctx.fillRect(bx, 0, 18, 26);
     }
-    for (let y = 20; y < WORLD_H - 10; y += 28) {
+    ctx.restore();
+
+    // Inner loom bed linen panel
+    ctx.save();
+    const bedGrad = ctx.createLinearGradient(20, 20, 20, WORLD_H - 20);
+    bedGrad.addColorStop(0, "#faf4e8");
+    bedGrad.addColorStop(0.5, "#f3eadb");
+    bedGrad.addColorStop(1, "#ece0cc");
+    ctx.fillStyle = bedGrad;
+    roundRect(ctx, 20, 20, WORLD_W - 40, WORLD_H - 40, 10);
+    ctx.fill();
+
+    // Side walnut loom uprights
+    const woodGrad = ctx.createLinearGradient(0, 0, 22, 0);
+    woodGrad.addColorStop(0, "#5c4334");
+    woodGrad.addColorStop(0.5, "#463125");
+    woodGrad.addColorStop(1, "#2f2017");
+    ctx.fillStyle = woodGrad;
+    ctx.fillRect(10, 16, 12, WORLD_H - 32);
+    ctx.fillRect(WORLD_W - 22, 16, 12, WORLD_H - 32);
+
+    // Top & bottom horizontal loom rollers
+    const rollerGradTop = ctx.createLinearGradient(0, 10, 0, 26);
+    rollerGradTop.addColorStop(0, "#6e4f3a");
+    rollerGradTop.addColorStop(0.5, "#4d3628");
+    rollerGradTop.addColorStop(1, "#2f2017");
+    ctx.fillStyle = rollerGradTop;
+    roundRect(ctx, 10, 10, WORLD_W - 20, 16, 7);
+    ctx.fill();
+    roundRect(ctx, 10, WORLD_H - 26, WORLD_W - 20, 16, 7);
+    ctx.fill();
+
+    // Brass roller end-caps
+    ctx.fillStyle = "#c8963e";
+    [14, WORLD_W - 26].forEach(cx => {
+      roundRect(ctx, cx, 9, 12, 18, 4);
+      ctx.fill();
+      roundRect(ctx, cx, WORLD_H - 27, 12, 18, 4);
+      ctx.fill();
+    });
+
+    // Subtle woven weft lines
+    ctx.strokeStyle = "rgba(112, 85, 62, 0.08)";
+    ctx.lineWidth = 1;
+    for (let y = 40; y < WORLD_H - 30; y += 28) {
       ctx.beginPath();
-      ctx.moveTo(20, y);
-      ctx.lineTo(WORLD_W - 20, y);
+      ctx.moveTo(22, y);
+      ctx.lineTo(WORLD_W - 22, y);
       ctx.stroke();
     }
 
-    ctx.strokeStyle = "rgba(138, 98, 32, 0.42)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 6]);
-    ctx.strokeRect(20, 20, WORLD_W - 40, WORLD_H - 40);
+    // Stitched brass inner border
+    ctx.strokeStyle = "rgba(138, 98, 32, 0.36)";
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([7, 6]);
+    ctx.strokeRect(24, 28, WORLD_W - 48, WORLD_H - 56);
     ctx.setLineDash([]);
     ctx.restore();
 
+    drawWarpThreads();
+
+    // Soft field streamlines
     ctx.save();
     const step = 48;
     for (let x = 64; x < WORLD_W - 40; x += step) {
@@ -840,6 +888,7 @@
     }
     ctx.restore();
 
+    // Ambient loft dust motes
     ctx.save();
     dustMotes.forEach(m => {
       ctx.fillStyle = "rgba(255, 248, 224, 0.55)";
@@ -847,6 +896,115 @@
       ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
       ctx.fill();
     });
+    ctx.restore();
+  }
+
+  function drawWarpThreads() {
+    ctx.save();
+    const spacing = 36;
+    for (let x = 44; x < WORLD_W - 36; x += spacing) {
+      const idx = Math.floor(x / spacing);
+      if (idx % 6 === 0) ctx.strokeStyle = "rgba(184, 74, 57, 0.14)";
+      else if (idx % 6 === 3) ctx.strokeStyle = "rgba(45, 90, 123, 0.13)";
+      else ctx.strokeStyle = "rgba(112, 85, 62, 0.10)";
+      ctx.lineWidth = idx % 3 === 0 ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 26);
+      ctx.lineTo(x, WORLD_H - 26);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawWindingTube() {
+    if (!emitter) return;
+    ctx.save();
+    const startX = 24;
+    const endX = emitter.x;
+    const startY = Math.max(76, Math.min(WORLD_H - 76, emitter.y - 34));
+    const endY = emitter.y;
+
+    // Outer brass tube shadow
+    ctx.lineCap = "round";
+    ctx.lineWidth = 28;
+    ctx.strokeStyle = "rgba(43, 33, 26, 0.18)";
+    ctx.beginPath();
+    ctx.moveTo(startX, startY + 4);
+    ctx.bezierCurveTo(startX + 26, startY + 4, endX - 38, endY + 4, endX, endY + 4);
+    ctx.stroke();
+
+    // Brass tube casing
+    const tubeGrad = ctx.createLinearGradient(startX, startY - 14, startX, endY + 14);
+    tubeGrad.addColorStop(0, "#e6be6c");
+    tubeGrad.addColorStop(0.5, "#b38030");
+    tubeGrad.addColorStop(1, "#6e4b14");
+    ctx.lineWidth = 24;
+    ctx.strokeStyle = tubeGrad;
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.bezierCurveTo(startX + 26, startY, endX - 38, endY, endX, endY);
+    ctx.stroke();
+
+    // Glass inner bore highlight
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "rgba(253, 249, 240, 0.6)";
+    ctx.beginPath();
+    ctx.moveTo(startX, startY - 2);
+    ctx.bezierCurveTo(startX + 26, startY - 2, endX - 38, endY - 2, endX, endY - 2);
+    ctx.stroke();
+
+    // Brass winding collar rings along the tube
+    ctx.fillStyle = "#5c4334";
+    ctx.strokeStyle = "#e6be6c";
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, startX - 2, startY - 16, 12, 32, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawOutputChutes() {
+    if (!goal) return;
+    const altY = goal.y > WORLD_H * 0.5 ? 120 : WORLD_H - 120;
+    const chuteX = WORLD_W - 76;
+
+    // Secondary (Return / Overflow) Chute — muted indigo-slate
+    ctx.save();
+    const secGrad = ctx.createLinearGradient(chuteX, altY - 22, WORLD_W - 22, altY + 22);
+    secGrad.addColorStop(0, "#3b5f7a");
+    secGrad.addColorStop(1, "#243b4d");
+    ctx.fillStyle = secGrad;
+    ctx.strokeStyle = "#c8963e";
+    ctx.lineWidth = 2;
+    roundRect(ctx, chuteX + 6, altY - 20, 50, 40, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f2e6d3";
+    ctx.font = "bold 9px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.fillText("OUT B", chuteX + 31, altY + 3);
+
+    // Primary Target Chute frame feeding into the golden EYE goal
+    const priGrad = ctx.createLinearGradient(goal.x, goal.y - 26, WORLD_W - 22, goal.y + 26);
+    priGrad.addColorStop(0, "#d9a441");
+    priGrad.addColorStop(1, "#7d5518");
+    ctx.fillStyle = priGrad;
+    ctx.strokeStyle = "#3e2c22";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(goal.x + 8, goal.y - 22);
+    ctx.lineTo(WORLD_W - 22, goal.y - 30);
+    ctx.lineTo(WORLD_W - 22, goal.y + 30);
+    ctx.lineTo(goal.x + 8, goal.y + 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#2b1d0c";
+    ctx.font = "bold 9px Georgia, serif";
+    ctx.textAlign = "right";
+    ctx.fillText("OUT A", WORLD_W - 28, goal.y + 3);
     ctx.restore();
   }
 
@@ -1095,22 +1253,43 @@
       ctx.restore();
     }
 
+    // Pointed wooden weaver's boat shuttle oriented along velocity
     ctx.save();
-    ctx.shadowColor = "rgba(43, 33, 26, 0.3)";
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 2;
-    const grad = ctx.createRadialGradient(
-      shuttle.x - 3, shuttle.y - 3, 2,
-      shuttle.x, shuttle.y, SHUTTLE_RADIUS
-    );
-    grad.addColorStop(0, "#fff2c6");
-    grad.addColorStop(0.55, "#d9a441");
-    grad.addColorStop(1, "#8a6220");
-    ctx.fillStyle = grad;
-    ctx.strokeStyle = "#3e2c22";
-    ctx.lineWidth = 1.8;
+    const angle = Math.hypot(shuttle.vx, shuttle.vy) > 5 ? Math.atan2(shuttle.vy, shuttle.vx) : 0;
+    ctx.translate(shuttle.x, shuttle.y);
+    ctx.rotate(angle);
+    ctx.shadowColor = "rgba(43, 33, 26, 0.34)";
+    ctx.shadowBlur = 9;
+    ctx.shadowOffsetY = 3;
+
+    const bodyGrad = ctx.createLinearGradient(0, -10, 0, 10);
+    bodyGrad.addColorStop(0, "#7c563a");
+    bodyGrad.addColorStop(0.5, "#4b3222");
+    bodyGrad.addColorStop(1, "#2f1e14");
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = "#e6be6c";
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(shuttle.x, shuttle.y, SHUTTLE_RADIUS, 0, Math.PI * 2);
+    ctx.moveTo(18, 0);
+    ctx.quadraticCurveTo(6, -11, -18, 0);
+    ctx.quadraticCurveTo(6, 11, 18, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Brass tips
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "#e6be6c";
+    ctx.beginPath();
+    ctx.arc(15, 0, 2.2, 0, Math.PI * 2);
+    ctx.arc(-15, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Coiled silk bobbin inside shuttle cavity
+    ctx.fillStyle = "#b84a39";
+    ctx.strokeStyle = "#fff2c6";
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, -6, -4, 12, 8, 3);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -1155,6 +1334,8 @@
     ctx.setTransform(viewScale * viewDpr, 0, 0, viewScale * viewDpr, offsetX, offsetY);
 
     drawBackground();
+    drawWindingTube();
+    drawOutputChutes();
     drawPreview();
     drawBattens();
     drawPins();
